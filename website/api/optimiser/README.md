@@ -96,22 +96,22 @@ All constants live in `_constants/constants.go`. Lower scores are better — the
 
 The scoring function combines four penalty/bonus terms. All values were empirically tuned — the relative magnitudes matter more than the absolute values.
 
-| Constant                      | Value    | Meaning                                                                                                                                                                                         |
-| ----------------------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `LunchBonus`                  | −300     | Applied when a ≥60 min gap exists within the lunch window. Negative because lower score = better.                                                                                               |
-| `NoLunchPenalty`              | +300     | Applied when no viable lunch break exists. Combined swing of 600 points makes lunch the **highest-priority** objective.                                                                         |
-| `LunchRequiredTime`           | 60 min   | Minimum gap (in minutes) that qualifies as a lunch break.                                                                                                                                       |
-| `GapPenaltyThreshold`         | 120 min  | Gaps up to 2 hours are acceptable downtime. Beyond this, students are effectively waiting on campus.                                                                                            |
-| `GapPenaltyRate`              | 100/hr   | Linear penalty per hour exceeding the gap threshold. A 3-hour gap costs 100 points; a 4-hour gap costs 200.                                                                                     |
-| `ConsecutiveHoursPenaltyRate` | 100/hr   | Linear penalty per hour exceeding `maxConsecutiveHours`. Each back-to-back hour over the limit costs 100 points.                                                                                |
-| `MaxWalkDistance`             | 0.250 km | Reference distance for the walking penalty formula: `(10.0 / MaxWalkDistance) × km`. A 250 m walk scores exactly 10 points. Distances beyond this scale linearly — e.g. a 500 m walk scores 20. |
-| `NoVenuePenalty`              | 100      | Applied when either venue has no known coordinates. Equivalent to a ~2.5 km walk, deliberately high to deprioritise unknown venues over known-nearby ones.                                      |
+| Constant                      | Value    | Meaning                                                                                                                                                                                                                        |
+| ----------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `LunchBonus`                  | −300     | Applied when a ≥60 min gap exists within the lunch window. Negative because lower score = better.                                                                                                                              |
+| `NoLunchPenalty`              | +300     | Applied when no viable lunch break exists. Combined swing of 600 points makes lunch the **highest-priority** objective.                                                                                                        |
+| `LunchRequiredTime`           | 60 min   | Minimum gap (in minutes) that qualifies as a lunch break.                                                                                                                                                                      |
+| `GapPenaltyThreshold`         | 120 min  | Gaps up to 2 hours of idle time are acceptable downtime. Beyond this, students are effectively waiting on campus. If a gap has room for lunch, the 60 min lunch break is not idle time, so it is taken off that one gap first. |
+| `GapPenaltyRate`              | 100/hr   | Linear penalty per hour exceeding the gap threshold. A 3-hour gap costs 100 points; a 4-hour gap costs 200.                                                                                                                    |
+| `ConsecutiveHoursPenaltyRate` | 100/hr   | Linear penalty per hour exceeding `maxConsecutiveHours`. Each back-to-back hour over the limit costs 100 points.                                                                                                               |
+| `MaxWalkDistance`             | 0.250 km | Reference distance for the walking penalty formula: `(10.0 / MaxWalkDistance) × km`. A 250 m walk scores exactly 10 points. Distances beyond this scale linearly — e.g. a 500 m walk scores 20.                                |
+| `NoVenuePenalty`              | 100      | Applied when either venue has no known coordinates. Equivalent to a ~2.5 km walk, deliberately high to deprioritise unknown venues over known-nearby ones.                                                                     |
 
 **Priority order** (highest → lowest):
 
-1. Lunch break (±300 per day with classes)
+1. Lunch break (±300 per day with physical classes; days with only recorded lessons are not scored)
 2. Consecutive hours (100 per excess hour)
-3. Large gaps (100 per excess hour beyond 2 h)
+3. Large gaps (100 per excess idle hour beyond 2 h, not counting lunch)
 4. Walking distance (~10 per 250 m transition)
 
 ## API Reference

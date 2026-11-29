@@ -331,9 +331,11 @@ func isInvalidCoordinates(coord models.Coordinates) bool {
 //
 // The scoring function combines multiple factors:
 //   - Lunch break availability: Bonus if >= 60min gap in lunch window, penalty otherwise
-//   - Large gaps between classes: Penalizes gaps > 2 hours to avoid excessive downtime
+//   - Large gaps between classes: Penalizes > 2 hours of idle time (excluding lunch) to avoid excessive downtime
 //   - Consecutive hours: Penalizes too many back-to-back classes without breaks
 //   - Walking distance: Accumulated distance penalties between physical lesson venues from all days
+//
+// Days with only recorded lessons are skipped, since they need no trip to campus.
 func scoreTimetableState(
 	state models.TimetableState,
 	recordings map[string]struct{},
@@ -341,11 +343,12 @@ func scoreTimetableState(
 ) float64 {
 	var totalScore float64
 	for d := 0; d < constants.DaysPerWeek; d++ {
-		if len(state.DaySlots[d]) == 0 {
+		physicalSlots := getPhysicalSlots(state.DaySlots[d], recordings)
+
+		// A day with only recorded lessons needs no trip to campus, so score it like an empty day
+		if len(physicalSlots) == 0 {
 			continue
 		}
-
-		physicalSlots := getPhysicalSlots(state.DaySlots[d], recordings)
 
 		// Apply lunch penalty/bonus
 		lunchGap := calculateLunchGap(physicalSlots, optimiserRequest)
@@ -355,8 +358,8 @@ func scoreTimetableState(
 			totalScore += constants.NoLunchPenalty
 		}
 
-		// Apply gap penalty for large gaps of > 2 hours between classes
-		largestGap := calculateLargestGap(physicalSlots)
+		// Apply gap penalty for large gaps of > 2 hours of idle time between classes
+		largestGap := calculateLargestGap(physicalSlots, optimiserRequest)
 		if largestGap > constants.GapPenaltyThreshold {
 			totalScore += constants.GapPenaltyRate * float64(largestGap-constants.GapPenaltyThreshold) / 60
 		}
@@ -437,13 +440,34 @@ func calculateLunchGap(physicalSlots []models.ModuleSlot, optimiserRequest model
 	return bestGap
 }
 
-// calculateLargestGap finds the largest time gap (in minutes) between consecutive classes
+// calculateLargestGap finds the largest idle time gap (in minutes) between consecutive classes
 // in a day. Used to penalize timetables with excessively long breaks (> 2 hours) that
 // result in wasted time.
-func calculateLargestGap(physicalSlots []models.ModuleSlot) int {
+//
+// Time spent on lunch is not idle, so if a gap has room for a lunch break (LunchRequiredTime
+// inside the lunch window), LunchRequiredTime is taken off it. A student only eats lunch once,
+// so only one gap is reduced: the largest one with room for lunch, which gives the smallest result.
+func calculateLargestGap(physicalSlots []models.ModuleSlot, optimiserRequest models.OptimiserRequest) int {
+	lunchGapIdx := -1
+	for i := 1; i < len(physicalSlots); i++ {
+		gapStart := physicalSlots[i-1].EndMin
+		gapEnd := physicalSlots[i].StartMin
+		lunchTime := min(gapEnd, optimiserRequest.LunchEndMin) - max(gapStart, optimiserRequest.LunchStartMin)
+		if lunchTime < constants.LunchRequiredTime {
+			continue
+		}
+		if lunchGapIdx == -1 ||
+			gapEnd-gapStart > physicalSlots[lunchGapIdx].StartMin-physicalSlots[lunchGapIdx-1].EndMin {
+			lunchGapIdx = i
+		}
+	}
+
 	largestGap := 0
 	for i := 1; i < len(physicalSlots); i++ {
 		gap := physicalSlots[i].StartMin - physicalSlots[i-1].EndMin
+		if i == lunchGapIdx {
+			gap -= constants.LunchRequiredTime
+		}
 		if gap > largestGap {
 			largestGap = gap
 		}
