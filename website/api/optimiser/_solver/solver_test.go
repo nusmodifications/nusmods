@@ -108,6 +108,29 @@ func TestScoreGapPenaltyExcludesLunchBreak(t *testing.T) {
 	}
 }
 
+func TestDayDistanceCountsWalkAcrossRecordedLesson(t *testing.T) {
+	com := models.Coordinates{X: 103.7740, Y: 1.2949}
+	utown := models.Coordinates{X: 103.7727, Y: 1.3050}
+	recordings := map[string]struct{}{"REC1000|Lecture": {}}
+
+	withSlotCoordinates := func(slot models.ModuleSlot, coordinates models.Coordinates) models.ModuleSlot {
+		slot.Coordinates = coordinates
+		return slot
+	}
+	first := withSlotCoordinates(scoringSlot("A|L", 0, 10, 11), com)
+	recorded := withSlotCoordinates(scoringSlot("REC1000|Lecture", 0, 11, 13), com)
+	last := withSlotCoordinates(scoringSlot("B|L", 0, 13, 14), utown)
+
+	want := calculateDayDistanceScore([]models.ModuleSlot{first, last}, recordings)
+	got := calculateDayDistanceScore([]models.ModuleSlot{first, recorded, last}, recordings)
+	if want == 0 {
+		t.Fatalf("walk from COM to UTown scored 0, test venues are too close")
+	}
+	if got != want {
+		t.Errorf("distance with a recorded lesson between classes = %v, want %v", got, want)
+	}
+}
+
 func TestBeamSearchAssignsSundayAtIndexSixAndReturnsSevenDays(t *testing.T) {
 	const lessonKey = "SUNDAY1010|Lecture"
 	sundaySlot := models.ModuleSlot{

@@ -269,8 +269,9 @@ func insertSlotSorted(daySlots []models.ModuleSlot, newSlot models.ModuleSlot) [
 
 // calculateDayDistanceScore computes a penalty score based on walking distances between
 // consecutive classes in a day. Uses the haversine formula to calculate actual walking
-// distance between venue coordinates. Recorded/online lessons and venues without coordinates
-// are skipped since they don't require physical travel.
+// distance between venue coordinates. Recorded lessons are skipped since they don't require
+// physical travel, so the walk is measured from the previous physical lesson. Venues without
+// coordinates get NoVenuePenalty.
 //
 // The penalty increases linearly with distance using the formula:
 //
@@ -284,19 +285,23 @@ func calculateDayDistanceScore(daySlots []models.ModuleSlot, recordings map[stri
 
 	var totalPenalty float64
 
-	for i := 1; i < len(daySlots); i++ {
-		prev := daySlots[i-1]
-		curr := daySlots[i]
-
-		// Skip if either lesson is recorded
-		if isLessonRecorded(prev.LessonKey, recordings) ||
-			isLessonRecorded(curr.LessonKey, recordings) {
+	// Pair each physical lesson with the previous physical lesson, so a recorded lesson in
+	// between does not hide the walk between them
+	var prev *models.ModuleSlot
+	for i := range daySlots {
+		curr := &daySlots[i]
+		if isLessonRecorded(curr.LessonKey, recordings) {
+			continue
+		}
+		if prev == nil {
+			prev = curr
 			continue
 		}
 
 		if isInvalidCoordinates(prev.Coordinates) || isInvalidCoordinates(curr.Coordinates) {
 			// Unknown venue - penalise appropriately
 			totalPenalty += constants.NoVenuePenalty
+			prev = curr
 			continue
 		}
 
@@ -308,6 +313,7 @@ func calculateDayDistanceScore(daySlots []models.ModuleSlot, recordings map[stri
 		// Apply walking penalty formula
 		// A linear penalty applied. Change if a better heuristic is found. Works as of 6/6/2025.
 		totalPenalty += (10.0 / constants.MaxWalkDistance) * km
+		prev = curr
 	}
 	return totalPenalty
 }
