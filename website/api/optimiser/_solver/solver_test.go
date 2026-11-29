@@ -52,6 +52,30 @@ func TestScoreIgnoresDaysWithOnlyRecordedLessons(t *testing.T) {
 	}
 }
 
+func TestScoreDoesNotRewardSpreadingLessonsOverMoreDays(t *testing.T) {
+	req := scoringRequest(12, 14)
+
+	// Same four 2h lessons, every day has lunch and no gap is over the threshold
+	packed := scoringState(
+		scoringSlot("A|L", 0, 9, 11),
+		scoringSlot("B|L", 0, 13, 15),
+		scoringSlot("C|L", 1, 9, 11),
+		scoringSlot("D|L", 1, 13, 15),
+	)
+	spread := scoringState(
+		scoringSlot("A|L", 0, 9, 11),
+		scoringSlot("B|L", 1, 9, 11),
+		scoringSlot("C|L", 2, 9, 11),
+		scoringSlot("D|L", 3, 9, 11),
+	)
+
+	packedScore := scoreTimetableState(packed, nil, req)
+	spreadScore := scoreTimetableState(spread, nil, req)
+	if spreadScore < packedScore {
+		t.Errorf("spread over 4 days scored %v, better than packed into 2 days (%v)", spreadScore, packedScore)
+	}
+}
+
 func TestScoreGapPenaltyExcludesLunchBreak(t *testing.T) {
 	tests := []struct {
 		name  string
@@ -64,14 +88,14 @@ func TestScoreGapPenaltyExcludesLunchBreak(t *testing.T) {
 			name:  "3h gap over lunch has no gap penalty",
 			req:   scoringRequest(12, 14),
 			slots: []models.ModuleSlot{scoringSlot("A|L", 0, 9, 11), scoringSlot("B|L", 0, 14, 16)},
-			want:  constants.LunchBonus,
+			want:  0,
 		},
 		{
 			// 4h gap 10-14, 1h of it is lunch: 3h idle, 1h over the threshold
 			name:  "4h gap over lunch is penalised as 3h idle",
 			req:   scoringRequest(12, 14),
 			slots: []models.ModuleSlot{scoringSlot("A|L", 0, 9, 10), scoringSlot("B|L", 0, 14, 15)},
-			want:  constants.LunchBonus + constants.GapPenaltyRate,
+			want:  constants.GapPenaltyRate,
 		},
 		{
 			// Lunch fits in the 12-14 gap; the 3h gap 15-18 is outside the lunch window
@@ -82,7 +106,7 @@ func TestScoreGapPenaltyExcludesLunchBreak(t *testing.T) {
 				scoringSlot("B|L", 0, 14, 15),
 				scoringSlot("C|L", 0, 18, 19),
 			},
-			want: constants.LunchBonus + constants.GapPenaltyRate,
+			want: constants.GapPenaltyRate,
 		},
 		{
 			// Both 3h gaps (9-12 and 13-16) fit a lunch in the 10-16 window, but a student
@@ -94,7 +118,7 @@ func TestScoreGapPenaltyExcludesLunchBreak(t *testing.T) {
 				scoringSlot("B|L", 0, 12, 13),
 				scoringSlot("C|L", 0, 16, 17),
 			},
-			want: constants.LunchBonus + constants.GapPenaltyRate,
+			want: constants.GapPenaltyRate,
 		},
 	}
 

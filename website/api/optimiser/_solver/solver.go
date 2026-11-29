@@ -336,7 +336,7 @@ func isInvalidCoordinates(coord models.Coordinates) bool {
 // Lower scores indicate better (more preferred) timetables.
 //
 // The scoring function combines multiple factors:
-//   - Lunch break availability: Bonus if >= 60min gap in lunch window, penalty otherwise
+//   - Lunch break availability: Penalty unless there is a >= 60min gap in lunch window
 //   - Large gaps between classes: Penalizes > 2 hours of idle time (excluding lunch) to avoid excessive downtime
 //   - Consecutive hours: Penalizes too many back-to-back classes without breaks
 //   - Walking distance: Accumulated distance penalties between physical lesson venues from all days
@@ -356,11 +356,10 @@ func scoreTimetableState(
 			continue
 		}
 
-		// Apply lunch penalty/bonus
+		// Apply lunch penalty. Having lunch costs nothing rather than earning a bonus, since a
+		// per-day bonus would reward spreading lessons over more days.
 		lunchGap := calculateLunchGap(physicalSlots, optimiserRequest)
-		if lunchGap >= constants.LunchRequiredTime {
-			totalScore += constants.LunchBonus
-		} else {
+		if lunchGap < constants.LunchRequiredTime {
 			totalScore += constants.NoLunchPenalty
 		}
 
@@ -403,7 +402,7 @@ func getPhysicalSlots(daySlots []models.ModuleSlot, recordings map[string]struct
 // the specified lunch window (lunchStart to lunchEnd).
 //
 // Returns the best available gap in minutes. If the gap is >= LunchRequiredTime (60 min),
-// the timetable receives a bonus; otherwise it's penalized.
+// the day is not penalized; otherwise it receives NoLunchPenalty.
 func calculateLunchGap(physicalSlots []models.ModuleSlot, optimiserRequest models.OptimiserRequest) int {
 	if len(physicalSlots) == 0 {
 		return constants.LunchRequiredTime
