@@ -3,6 +3,7 @@
 .container {
   display: flex;
   flex-direction: column;
+  max-width: 75rem;
   padding: 0 1rem;
   margin-top: 1rem;
 }
