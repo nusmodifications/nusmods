@@ -360,17 +360,25 @@ export function mergeCourseRegHistories(
   replaceRounds: Record<CourseRegStudentType, ReadonlySet<CourseRegRound>>,
 ): Array<CourseRegModuleSemesterHistory> {
   const moduleMap = new Map<ModuleCode, CourseRegModuleSemesterHistory>();
-  const incomingClassKeys = new Set<string>();
+  const knownRounds = {
+    GD: new Set(replaceRounds.GD),
+    UG: new Set(replaceRounds.UG),
+  };
 
   for (const moduleHistory of existingHistories) {
     moduleMap.set(moduleHistory.moduleCode, {
       ...moduleHistory,
-      classes: moduleHistory.classes.map((historyClass) => ({
-        ...historyClass,
-        rounds: historyClass.rounds.filter(
-          ({ round }) => !replaceRounds[historyClass.studentType].has(round),
-        ),
-      })),
+      classes: moduleHistory.classes.map((historyClass) => {
+        for (const { round } of historyClass.rounds) {
+          knownRounds[historyClass.studentType].add(round);
+        }
+        return {
+          ...historyClass,
+          rounds: historyClass.rounds.filter(
+            ({ round }) => !replaceRounds[historyClass.studentType].has(round),
+          ),
+        };
+      }),
     });
   }
 
@@ -385,7 +393,6 @@ export function mergeCourseRegHistories(
 
     for (const historyClass of moduleHistory.classes) {
       const classKey = getHistoryClassKey(historyClass);
-      incomingClassKeys.add(`${moduleHistory.moduleCode}:${classKey}`);
       classMap.set(classKey, {
         ...historyClass,
         rounds: [
@@ -405,19 +412,16 @@ export function mergeCourseRegHistories(
     });
   }
 
-  for (const [moduleCode, moduleHistory] of moduleMap) {
+  for (const moduleHistory of moduleMap.values()) {
     moduleHistory.classes = moduleHistory.classes.map((historyClass) => {
-      const classKey = getHistoryClassKey(historyClass);
-      if (incomingClassKeys.has(`${moduleCode}:${classKey}`)) {
-        return historyClass;
-      }
+      const rounds = new Map(historyClass.rounds.map((entry) => [entry.round, entry]));
 
       return {
         ...historyClass,
-        rounds: [
-          ...historyClass.rounds,
-          ...Array.from(replaceRounds[historyClass.studentType], notAvailableRound),
-        ],
+        rounds: Array.from(
+          knownRounds[historyClass.studentType],
+          (round) => rounds.get(round) ?? notAvailableRound(round),
+        ),
       };
     });
   }
@@ -681,9 +685,11 @@ export class DemandAllocationScraper {
     for (const { studentType, roundHistory } of mergedRows) {
       updatedRounds[studentType].add(roundHistory.round);
     }
-    const histories = existingHistories
-      ? mergeCourseRegHistories(existingHistories, extractedHistories, updatedRounds)
-      : extractedHistories;
+    const histories = mergeCourseRegHistories(
+      existingHistories ?? [],
+      extractedHistories,
+      updatedRounds,
+    );
 
     await outputJson(outputPath, histories);
 

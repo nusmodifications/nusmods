@@ -398,7 +398,7 @@ paths:
       description: |
         Get CourseReg vacancy and demand allocation history for modules in a semester, grouped by module, student type, class number, and CourseReg round.
 
-        This data is extracted from CourseReg vacancy and demand allocation PDFs after each round is released. Slot values preserve the difference between `0`, `unlimited`, and `notAvailable`. The `registered` value is `null` when CourseReg did not publish a registered count for that class and round.
+        This data is extracted from CourseReg vacancy and demand allocation PDFs after each round is released. Each class has one entry per round with processed data for its student type. A class absent from such a round has `notAvailable` for both slot values and `null` for `registered`. Slot values also distinguish `0` from `unlimited`.
       tags:
         - 'CourseReg'
       responses:

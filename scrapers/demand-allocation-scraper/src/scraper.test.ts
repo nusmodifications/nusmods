@@ -250,7 +250,18 @@ test('replaces one round, preserves other rounds, and marks absent classes', () 
       ...module,
       classes: [
         { ...lecture, rounds: [round1, round2] },
-        newLecture,
+        {
+          ...newLecture,
+          rounds: [
+            {
+              allocatedSlots: 'notAvailable',
+              forecastedSlots: 'notAvailable',
+              registered: null,
+              round: 1,
+            },
+            ...newLecture.rounds,
+          ],
+        },
         {
           ...tutorial,
           rounds: [
@@ -265,6 +276,40 @@ test('replaces one round, preserves other rounds, and marks absent classes', () 
         },
       ],
     },
+  ]);
+});
+
+test('writes the same known rounds regardless of import order or batch size', () => {
+  const module = { acadYear: '2025/2026', moduleCode: 'CS2030S', semester: 2 } as const;
+  const counts = { allocatedSlots: 60, forecastedSlots: 50, registered: 20 };
+  const firstClass = {
+    classNo: 'L1',
+    rounds: [{ ...counts, round: 1 }],
+    studentType: 'UG',
+  } satisfies CourseRegClassHistory;
+  const secondClass = {
+    ...firstClass,
+    classNo: 'L2',
+    rounds: [{ ...counts, round: 2 }],
+  } satisfies CourseRegClassHistory;
+  const first = [{ ...module, classes: [firstClass] }];
+  const second = [{ ...module, classes: [secondClass] }];
+  const firstRounds = { GD: new Set<1>(), UG: new Set([1] as const) };
+  const secondRounds = { GD: new Set<2>(), UG: new Set([2] as const) };
+
+  const batch = mergeCourseRegHistories([], [{ ...module, classes: [firstClass, secondClass] }], {
+    GD: new Set(),
+    UG: new Set([1, 2]),
+  });
+  expect(
+    mergeCourseRegHistories(mergeCourseRegHistories([], first, firstRounds), second, secondRounds),
+  ).toEqual(batch);
+  expect(
+    mergeCourseRegHistories(mergeCourseRegHistories([], second, secondRounds), first, firstRounds),
+  ).toEqual(batch);
+  expect(batch[0].classes.map(({ rounds }) => rounds.map(({ round }) => round))).toEqual([
+    [1, 2],
+    [1, 2],
   ]);
 });
 
