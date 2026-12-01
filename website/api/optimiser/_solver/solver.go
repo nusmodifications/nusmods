@@ -269,8 +269,9 @@ func insertSlotSorted(daySlots []models.ModuleSlot, newSlot models.ModuleSlot) [
 
 // calculateDayDistanceScore computes a penalty score based on walking distances between
 // consecutive classes in a day. Uses the haversine formula to calculate actual walking
-// distance between venue coordinates. Recorded/online lessons and venues without coordinates
-// are skipped since they don't require physical travel.
+// distance between venue coordinates. Recorded lessons are skipped since they don't require
+// physical travel, so the walk is measured from the previous physical lesson. Venues without
+// coordinates get NoVenuePenalty.
 //
 // The penalty increases linearly with distance using the formula:
 //
@@ -284,19 +285,23 @@ func calculateDayDistanceScore(daySlots []models.ModuleSlot, recordings map[stri
 
 	var totalPenalty float64
 
-	for i := 1; i < len(daySlots); i++ {
-		prev := daySlots[i-1]
-		curr := daySlots[i]
-
-		// Skip if either lesson is recorded
-		if isLessonRecorded(prev.LessonKey, recordings) ||
-			isLessonRecorded(curr.LessonKey, recordings) {
+	// Pair each physical lesson with the previous physical lesson, so a recorded lesson in
+	// between does not hide the walk between them
+	var prev *models.ModuleSlot
+	for i := range daySlots {
+		curr := &daySlots[i]
+		if isLessonRecorded(curr.LessonKey, recordings) {
+			continue
+		}
+		if prev == nil {
+			prev = curr
 			continue
 		}
 
 		if isInvalidCoordinates(prev.Coordinates) || isInvalidCoordinates(curr.Coordinates) {
 			// Unknown venue - penalise appropriately
 			totalPenalty += constants.NoVenuePenalty
+			prev = curr
 			continue
 		}
 
@@ -308,6 +313,7 @@ func calculateDayDistanceScore(daySlots []models.ModuleSlot, recordings map[stri
 		// Apply walking penalty formula
 		// A linear penalty applied. Change if a better heuristic is found. Works as of 6/6/2025.
 		totalPenalty += (10.0 / constants.MaxWalkDistance) * km
+		prev = curr
 	}
 	return totalPenalty
 }
@@ -330,10 +336,12 @@ func isInvalidCoordinates(coord models.Coordinates) bool {
 // Lower scores indicate better (more preferred) timetables.
 //
 // The scoring function combines multiple factors:
-//   - Lunch break availability: Bonus if >= 60min gap in lunch window, penalty otherwise
-//   - Large gaps between classes: Penalizes gaps > 2 hours to avoid excessive downtime
+//   - Lunch break availability: Penalty unless there is a >= 60min gap in lunch window
+//   - Large gaps between classes: Penalizes > 2 hours of idle time (excluding lunch) to avoid excessive downtime
 //   - Consecutive hours: Penalizes too many back-to-back classes without breaks
 //   - Walking distance: Accumulated distance penalties between physical lesson venues from all days
+//
+// Days with only recorded lessons are skipped, since they need no trip to campus.
 func scoreTimetableState(
 	state models.TimetableState,
 	recordings map[string]struct{},
@@ -341,22 +349,22 @@ func scoreTimetableState(
 ) float64 {
 	var totalScore float64
 	for d := 0; d < constants.DaysPerWeek; d++ {
-		if len(state.DaySlots[d]) == 0 {
+		physicalSlots := getPhysicalSlots(state.DaySlots[d], recordings)
+
+		// A day with only recorded lessons needs no trip to campus, so score it like an empty day
+		if len(physicalSlots) == 0 {
 			continue
 		}
 
-		physicalSlots := getPhysicalSlots(state.DaySlots[d], recordings)
-
-		// Apply lunch penalty/bonus
+		// Apply lunch penalty. Having lunch costs nothing rather than earning a bonus, since a
+		// per-day bonus would reward spreading lessons over more days.
 		lunchGap := calculateLunchGap(physicalSlots, optimiserRequest)
-		if lunchGap >= constants.LunchRequiredTime {
-			totalScore += constants.LunchBonus
-		} else {
+		if lunchGap < constants.LunchRequiredTime {
 			totalScore += constants.NoLunchPenalty
 		}
 
-		// Apply gap penalty for large gaps of > 2 hours between classes
-		largestGap := calculateLargestGap(physicalSlots)
+		// Apply gap penalty for large gaps of > 2 hours of idle time between classes
+		largestGap := calculateLargestGap(physicalSlots, optimiserRequest)
 		if largestGap > constants.GapPenaltyThreshold {
 			totalScore += constants.GapPenaltyRate * float64(largestGap-constants.GapPenaltyThreshold) / 60
 		}
@@ -394,7 +402,7 @@ func getPhysicalSlots(daySlots []models.ModuleSlot, recordings map[string]struct
 // the specified lunch window (lunchStart to lunchEnd).
 //
 // Returns the best available gap in minutes. If the gap is >= LunchRequiredTime (60 min),
-// the timetable receives a bonus; otherwise it's penalized.
+// the day is not penalized; otherwise it receives NoLunchPenalty.
 func calculateLunchGap(physicalSlots []models.ModuleSlot, optimiserRequest models.OptimiserRequest) int {
 	if len(physicalSlots) == 0 {
 		return constants.LunchRequiredTime
@@ -437,13 +445,34 @@ func calculateLunchGap(physicalSlots []models.ModuleSlot, optimiserRequest model
 	return bestGap
 }
 
-// calculateLargestGap finds the largest time gap (in minutes) between consecutive classes
+// calculateLargestGap finds the largest idle time gap (in minutes) between consecutive classes
 // in a day. Used to penalize timetables with excessively long breaks (> 2 hours) that
 // result in wasted time.
-func calculateLargestGap(physicalSlots []models.ModuleSlot) int {
+//
+// Time spent on lunch is not idle, so if a gap has room for a lunch break (LunchRequiredTime
+// inside the lunch window), LunchRequiredTime is taken off it. A student only eats lunch once,
+// so only one gap is reduced: the largest one with room for lunch, which gives the smallest result.
+func calculateLargestGap(physicalSlots []models.ModuleSlot, optimiserRequest models.OptimiserRequest) int {
+	lunchGapIdx := -1
+	for i := 1; i < len(physicalSlots); i++ {
+		gapStart := physicalSlots[i-1].EndMin
+		gapEnd := physicalSlots[i].StartMin
+		lunchTime := min(gapEnd, optimiserRequest.LunchEndMin) - max(gapStart, optimiserRequest.LunchStartMin)
+		if lunchTime < constants.LunchRequiredTime {
+			continue
+		}
+		if lunchGapIdx == -1 ||
+			gapEnd-gapStart > physicalSlots[lunchGapIdx].StartMin-physicalSlots[lunchGapIdx-1].EndMin {
+			lunchGapIdx = i
+		}
+	}
+
 	largestGap := 0
 	for i := 1; i < len(physicalSlots); i++ {
 		gap := physicalSlots[i].StartMin - physicalSlots[i-1].EndMin
+		if i == lunchGapIdx {
+			gap -= constants.LunchRequiredTime
+		}
 		if gap > largestGap {
 			largestGap = gap
 		}

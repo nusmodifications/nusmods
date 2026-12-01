@@ -45,8 +45,7 @@ const NUSModsTimetableBaseURL = "https://nusmods.com/timetable"
 const (
 	MaxWalkDistance             = 0.250 // 250 meters
 	NoVenuePenalty              = 100.0
-	LunchBonus                  = -300.0
-	NoLunchPenalty              = 300.0
+	NoLunchPenalty              = 600.0
 	GapPenaltyThreshold         = 120 // 2 hours in minutes
 	GapPenaltyRate              = 100.0
 	LunchRequiredTime           = 60 // 1 hour in minutes
