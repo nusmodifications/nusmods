@@ -10,6 +10,7 @@ import {
   setHiddenImported,
   Internal,
   addTaModule,
+  removeTaModule,
   addLesson,
   removeLesson,
   changeLesson,
@@ -153,6 +154,34 @@ describe('TA module reducer', () => {
       ),
     ).toMatchObject({
       ta: { [1]: [], [2]: ['CS1010S'] },
+    });
+  });
+
+  test('should only remove the module whose code matches exactly when modules are removed', () => {
+    const state: TimetablesState = {
+      ...initialState,
+      ta: { [1]: ['CS1010', 'CS1010S', 'CS1010X'] },
+    };
+
+    expect(reducer(state, removeModule(1, 'CS1010S')).ta).toEqual({
+      [1]: ['CS1010', 'CS1010X'],
+    });
+    expect(reducer(state, removeModule(1, 'CS1010')).ta).toEqual({
+      [1]: ['CS1010S', 'CS1010X'],
+    });
+  });
+
+  test('should only remove the module whose code matches exactly when TA mode is disabled', () => {
+    const state: TimetablesState = {
+      ...initialState,
+      ta: { [1]: ['CS1010', 'CS1010S', 'CS1010X'] },
+    };
+
+    expect(reducer(state, removeTaModule(1, 'CS1010S', {})).ta).toEqual({
+      [1]: ['CS1010', 'CS1010X'],
+    });
+    expect(reducer(state, removeTaModule(1, 'CS1010', {})).ta).toEqual({
+      [1]: ['CS1010S', 'CS1010X'],
     });
   });
 });
