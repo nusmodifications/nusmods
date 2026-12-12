@@ -1,0 +1,84 @@
+import * as React from 'react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import axios from 'axios';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import config from 'config';
+import ImproveVenueForm from './ImproveVenueForm';
+
+const CENTRAL_LIBRARY: [number, number] = [1.2966113099432135, 103.77322643995288];
+
+function getForm(container: HTMLElement): HTMLFormElement {
+  const form = container.querySelector('form');
+  if (!form) throw new Error('Form not rendered');
+  return form;
+}
+
+function getMarker(container: HTMLElement): Element | null {
+  return container.querySelector('.leaflet-marker-icon');
+}
+
+describe('ImproveVenueForm', () => {
+  beforeEach(() => {
+    vi.spyOn(axios, 'post').mockResolvedValue({} as never);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('starts without a pin and asks the user to place one', () => {
+    const { container } = render(<ImproveVenueForm venue="COM1-B108" />);
+
+    expect(screen.getByText('Click the map to place the pin for COM1-B108')).toBeInTheDocument();
+    // No default pin: the map must not open with a marker (see #4551).
+    expect(getMarker(container)).toBeNull();
+  });
+
+  it('blocks submission until a pin is placed, then submits it', async () => {
+    const { container } = render(<ImproveVenueForm venue="COM1-B108" />);
+
+    fireEvent.change(screen.getByLabelText(/room name/i), {
+      target: { value: 'Seminar Room 1' },
+    });
+
+    // Submitting without a pin does nothing.
+    fireEvent.submit(getForm(container));
+    expect(axios.post).not.toHaveBeenCalled();
+    expect(screen.getByText(/Click the map to place the pin/)).toBeInTheDocument();
+
+    // The "jump to" select places the pin (any updateLocation path works).
+    const jumpSelect = container.querySelector('select');
+    if (!jumpSelect) throw new Error('Jump select not rendered');
+    fireEvent.change(jumpSelect, { target: { value: 'Central Library' } });
+    expect(getMarker(container)).not.toBeNull();
+
+    fireEvent.submit(getForm(container));
+
+    await waitFor(() =>
+      expect(screen.getByText(/thank you for helping us improve nusmods/i)).toBeInTheDocument(),
+    );
+
+    expect(axios.post).toHaveBeenCalledTimes(1);
+    expect(axios.post).toHaveBeenCalledWith(config.venueFeedbackApi, {
+      venue: 'COM1-B108',
+      reporterEmail: '',
+      floor: 1,
+      latlng: CENTRAL_LIBRARY,
+      room: 'Seminar Room 1',
+    });
+  });
+
+  it('copies the existing room name and floor but still starts without a pin', () => {
+    const { container } = render(
+      <ImproveVenueForm
+        venue="COM1-B108"
+        existingLocation={{ roomName: 'Old Room', floor: 3, location: { x: 103.774, y: 1.294 } }}
+      />,
+    );
+
+    expect((screen.getByLabelText(/room name/i) as HTMLInputElement).value).toBe('Old Room');
+    expect((screen.getByLabelText(/what floor/i) as HTMLInputElement).value).toBe('3');
+    expect(getMarker(container)).toBeNull();
+  });
+});
