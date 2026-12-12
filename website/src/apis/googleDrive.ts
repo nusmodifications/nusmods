@@ -62,7 +62,13 @@ declare global {
 export class DriveError extends Error {
   constructor(
     message: string,
-    readonly kind: 'not-configured' | 'cancelled' | 'auth' | 'network' | 'invalid-data',
+    readonly kind:
+      | 'not-configured'
+      | 'cancelled'
+      | 'popup-blocked'
+      | 'auth'
+      | 'network'
+      | 'invalid-data',
   ) {
     super(message);
     this.name = 'DriveError';
@@ -96,8 +102,23 @@ function loadGisScript(): Promise<void> {
 }
 
 /**
+ * Preloads the Google Identity Services script before the user clicks anything, so that
+ * `requestAccessToken` can open the consent popup within the user gesture window.
+ * Browsers block popups that are not opened directly from a gesture, and loading the
+ * script takes long enough to lose that window. Failures are ignored here; the script
+ * will be loaded again when a save or load is actually requested.
+ */
+export function preloadGisScript(): void {
+  if (!GOOGLE_CLIENT_ID) return;
+  void loadGisScript().catch(() => {
+    // Ignore, requestAccessToken retries and surfaces the failure to the user
+  });
+}
+
+/**
  * Opens Google's consent popup (or reuses the existing grant) and resolves with a
- * short-lived access token. Must be called from a user gesture or the popup is blocked.
+ * short-lived access token. Should be called from a user gesture; preload the GIS
+ * script first so the popup is not blocked.
  */
 export async function requestAccessToken(): Promise<string> {
   if (!GOOGLE_CLIENT_ID) throw new DriveError('Google Drive is not configured', 'not-configured');
@@ -118,13 +139,19 @@ export async function requestAccessToken(): Promise<string> {
         }
       },
       error_callback: (error) => {
-        const cancelled = error.type === 'popup_closed' || error.type === 'popup_failed_to_open';
-        reject(
-          new DriveError(
-            cancelled ? 'Sign-in was cancelled' : (error.message ?? 'Sign-in failed'),
-            cancelled ? 'cancelled' : 'auth',
-          ),
-        );
+        if (error.type === 'popup_failed_to_open') {
+          reject(
+            new DriveError(
+              'The Google sign-in popup was blocked. Allow popups for this site and try again.',
+              'popup-blocked',
+            ),
+          );
+        } else if (error.type === 'popup_closed' || error.type === 'user_cancel') {
+          // The user closed the popup on purpose
+          reject(new DriveError('Sign-in was cancelled', 'cancelled'));
+        } else {
+          reject(new DriveError(error.message ?? 'Sign-in failed', 'auth'));
+        }
       },
     });
 
@@ -219,9 +246,4 @@ export async function readSave<K extends SaveKind>(
     throw new DriveError('The saved data in Google Drive is not valid', 'invalid-data');
   }
   return parsed.data as SaveFor<K>;
-}
-
-// Exported so tests can reset the cached script load
-export function resetScriptCache() {
-  scriptPromise = null;
 }
