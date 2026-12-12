@@ -4,7 +4,9 @@ import {
   getEffectiveSpecialTermAcadYear,
   isPreviousAySpecialTermActive,
   isUsingPreviousAySpecialTermData,
+  scraperPeriod,
   shouldUsePreviousAyForSemester,
+  validateScraperPeriod,
 } from './index.js';
 
 // Refer to packages/nusmods-academic-calendar/academic-calendar.json each AY's configs.
@@ -77,5 +79,40 @@ describe(shouldUsePreviousAyForSemester, () => {
   it('returns false for normal semesters during overlap', () => {
     expect(shouldUsePreviousAyForSemester(1, '2025/2026', null, new Date(2025, 6, 1))).toBe(false);
     expect(shouldUsePreviousAyForSemester(2, '2025/2026', null, new Date(2025, 6, 1))).toBe(false);
+  });
+});
+
+describe('scraperPeriod', () => {
+  it('ships a valid current period', () => {
+    expect(scraperPeriod.academicYear).toMatch(/^\d{4}\/\d{4}$/);
+    expect([1, 2, 3, 4]).toContain(scraperPeriod.semester);
+  });
+});
+
+describe(validateScraperPeriod, () => {
+  it('accepts consecutive years and a valid semester', () => {
+    expect(() => validateScraperPeriod({ academicYear: '2026/2027', semester: 1 })).not.toThrow();
+    expect(() => validateScraperPeriod({ academicYear: '2017/2018', semester: 4 })).not.toThrow();
+  });
+
+  it('rejects malformed academic years', () => {
+    expect(() => validateScraperPeriod({ academicYear: '2026', semester: 1 })).toThrow(
+      /academicYear/,
+    );
+    expect(() => validateScraperPeriod({ academicYear: '2026/2028', semester: 1 })).toThrow(
+      /consecutive/,
+    );
+    expect(() => validateScraperPeriod({ semester: 1 })).toThrow(/academicYear/);
+    expect(() => validateScraperPeriod(undefined)).toThrow(/academicYear/);
+  });
+
+  it('rejects semesters outside 1-4', () => {
+    expect(() => validateScraperPeriod({ academicYear: '2026/2027', semester: 0 })).toThrow(
+      /semester/,
+    );
+    expect(() => validateScraperPeriod({ academicYear: '2026/2027', semester: 5 })).toThrow(
+      /semester/,
+    );
+    expect(() => validateScraperPeriod({ academicYear: '2026/2027' })).toThrow(/semester/);
   });
 });

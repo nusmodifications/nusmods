@@ -2,11 +2,12 @@
   "name": "nusmods-academic-calendar",
   "version": "1.0.0",
   "private": true,
-  "description": "NUS academic calendar semester start dates shared across NUSMods packages",
+  "description": "NUS academic calendar semester start dates and the shared scraper period config",
   "license": "MIT",
   "author": "NUSModifications",
   "files": [
     "academic-calendar.json",
+    "scraper-period.json",
     "index.js",
     "index.d.ts"
   ],
