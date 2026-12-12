@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useDispatch, useStore } from 'react-redux';
 import classnames from 'classnames';
 import { DownloadCloud, UploadCloud } from 'react-feather';
@@ -16,6 +16,7 @@ import {
 import {
   DriveError,
   isDriveConfigured,
+  preloadGisScript,
   readSave,
   requestAccessToken,
   writeSave,
@@ -68,6 +69,8 @@ function formatSavedAt(save: { savedAt: string }) {
 function errorMessage(error: unknown) {
   if (error instanceof DriveError) {
     if (error.kind === 'cancelled') return null; // The user closed the popup on purpose
+    // A blocked popup carries its own instructions and must never fail silently
+    if (error.kind === 'popup-blocked') return error.message;
     return `${error.message}. Please try again.`;
   }
   return 'Something went wrong with Google Drive. Please try again.';
@@ -84,6 +87,12 @@ export default function DriveSync<K extends SaveKind>({ kind, onLoaded }: Props<
   const store = useStore<State>();
   const [isBusy, setIsBusy] = useState(false);
   const [pending, setPending] = useState<Pending<SaveFor<K>> | null>(null);
+
+  // Load the Google Identity Services script while the UI is on screen, so that the
+  // consent popup can still open inside the user gesture when save/load is clicked
+  useEffect(() => {
+    preloadGisScript();
+  }, []);
 
   if (!isDriveConfigured()) return null;
 
