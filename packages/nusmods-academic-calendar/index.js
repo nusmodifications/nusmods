@@ -1,6 +1,31 @@
 const academicCalendar = require('./academic-calendar.json');
+const scraperPeriod = require('./scraper-period.json');
 
 const SPECIAL_TERM_SEMESTERS = [3, 4];
+
+const ACADEMIC_YEAR_RE = /^(\d{4})\/(\d{4})$/;
+
+/**
+ * Validate the hand-edited scraper period config. Every consumer imports this
+ * package, so a malformed file fails fast in CI everywhere instead of
+ * silently serving the wrong academic year.
+ */
+function validateScraperPeriod(period) {
+  const yearMatch = ACADEMIC_YEAR_RE.exec(period?.academicYear ?? '');
+  if (!yearMatch || Number(yearMatch[2]) !== Number(yearMatch[1]) + 1) {
+    throw new Error(
+      `scraper-period.json: academicYear must be "YYYY/YYYY" with consecutive years, got ${JSON.stringify(period?.academicYear)}`,
+    );
+  }
+  if (![1, 2, 3, 4].includes(period?.semester)) {
+    throw new Error(
+      `scraper-period.json: semester must be 1, 2, 3 or 4, got ${JSON.stringify(period?.semester)}`,
+    );
+  }
+  return period;
+}
+
+validateScraperPeriod(scraperPeriod);
 
 function subtractAcadYear(acadYear) {
   return acadYear.replace(/\d+/g, (year) => String(parseInt(year, 10) - 1));
@@ -75,6 +100,8 @@ function shouldUsePreviousAyForSemester(
 module.exports = {
   SPECIAL_TERM_SEMESTERS,
   academicCalendar,
+  scraperPeriod,
+  validateScraperPeriod,
   default: academicCalendar,
   subtractAcadYear,
   getSemesterStart,
