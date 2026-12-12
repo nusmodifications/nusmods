@@ -1,0 +1,258 @@
+{
+  "AS1": {
+    "latitude": 1.295245,
+    "longitude": 103.77222
+  },
+  "AS2": {
+    "latitude": 1.295244,
+    "longitude": 103.771361
+  },
+  "AS3": {
+    "latitude": 1.29472,
+    "longitude": 103.771214
+  },
+  "AS4": {
+    "latitude": 1.294571,
+    "longitude": 103.771819
+  },
+  "AS5": {
+    "latitude": 1.294101,
+    "longitude": 103.771734
+  },
+  "AS6": {
+    "latitude": 1.295567,
+    "longitude": 103.773163
+  },
+  "AS7": {
+    "latitude": 1.294454,
+    "longitude": 103.771045
+  },
+  "AS8": {
+    "latitude": 1.296109,
+    "longitude": 103.772311
+  },
+  "BIZ1": {
+    "latitude": 1.292576,
+    "longitude": 103.773991
+  },
+  "BIZ2": {
+    "latitude": 1.293319,
+    "longitude": 103.775098
+  },
+  "CAPT": {
+    "latitude": 1.307736,
+    "longitude": 103.773425
+  },
+  "CELC": {
+    "latitude": 1.296975,
+    "longitude": 103.771427
+  },
+  "CELS": {
+    "latitude": 1.294354,
+    "longitude": 103.780792
+  },
+  "COM1": {
+    "latitude": 1.294826,
+    "longitude": 103.773973
+  },
+  "COM3": {
+    "latitude": 1.294918,
+    "longitude": 103.77458
+  },
+  "COM4": {
+    "latitude": 1.295145,
+    "longitude": 103.775372
+  },
+  "E1": {
+    "latitude": 1.29868,
+    "longitude": 103.771152
+  },
+  "E2": {
+    "latitude": 1.299341,
+    "longitude": 103.771142
+  },
+  "E2A": {
+    "latitude": 1.298806,
+    "longitude": 103.771479
+  },
+  "E3": {
+    "latitude": 1.299577,
+    "longitude": 103.77161
+  },
+  "E3A": {
+    "latitude": 1.300406,
+    "longitude": 103.771215
+  },
+  "E4": {
+    "latitude": 1.298542,
+    "longitude": 103.772022
+  },
+  "E4A": {
+    "latitude": 1.298615,
+    "longitude": 103.772561
+  },
+  "E5": {
+    "latitude": 1.298072,
+    "longitude": 103.772324
+  },
+  "EA": {
+    "latitude": 1.300129,
+    "longitude": 103.770437
+  },
+  "EC": {
+    "latitude": 1.307142,
+    "longitude": 103.772666
+  },
+  "ERC": {
+    "latitude": 1.306219,
+    "longitude": 103.772875
+  },
+  "EW1": {
+    "latitude": 1.298644,
+    "longitude": 103.770705
+  },
+  "EW2": {
+    "latitude": 1.299099,
+    "longitude": 103.772601
+  },
+  "HSS": {
+    "latitude": 1.293024,
+    "longitude": 103.774429
+  },
+  "I3": {
+    "latitude": 1.292286,
+    "longitude": 103.775865
+  },
+  "LAW_SR4": {
+    "latitude": 1.318808,
+    "longitude": 103.816708
+  },
+  "LAW_SR5": {
+    "latitude": 1.319024,
+    "longitude": 103.816938
+  },
+  "MD1": {
+    "latitude": 1.295442,
+    "longitude": 103.780586
+  },
+  "MD10": {
+    "latitude": 1.296501,
+    "longitude": 103.781703
+  },
+  "MD6": {
+    "latitude": 1.295345,
+    "longitude": 103.781819
+  },
+  "RC1": {
+    "latitude": 1.305859,
+    "longitude": 103.771788
+  },
+  "RC2": {
+    "latitude": 1.306275,
+    "longitude": 103.77229
+  },
+  "RC3": {
+    "latitude": 1.307994,
+    "longitude": 103.772289
+  },
+  "RC4": {
+    "latitude": 1.308242,
+    "longitude": 103.772883
+  },
+  "RVR": {
+    "latitude": 1.297411,
+    "longitude": 103.776777
+  },
+  "S11": {
+    "latitude": 1.296661,
+    "longitude": 103.778775
+  },
+  "S12": {
+    "latitude": 1.296947,
+    "longitude": 103.778779
+  },
+  "S13": {
+    "latitude": 1.296717,
+    "longitude": 103.779221
+  },
+  "S14": {
+    "latitude": 1.296786,
+    "longitude": 103.779701
+  },
+  "S16": {
+    "latitude": 1.296761,
+    "longitude": 103.780477
+  },
+  "S17": {
+    "latitude": 1.297713,
+    "longitude": 103.780677
+  },
+  "S1A": {
+    "latitude": 1.295932,
+    "longitude": 103.778283
+  },
+  "S2": {
+    "latitude": 1.295509,
+    "longitude": 103.778095
+  },
+  "S5": {
+    "latitude": 1.295545,
+    "longitude": 103.779715
+  },
+  "S8": {
+    "latitude": 1.296107,
+    "longitude": 103.779286
+  },
+  "SDE": {
+    "latitude": 1.29729,
+    "longitude": 103.771054
+  },
+  "SDE1": {
+    "latitude": 1.297099,
+    "longitude": 103.770508
+  },
+  "SDE2": {
+    "latitude": 1.297323,
+    "longitude": 103.771142
+  },
+  "SDE3": {
+    "latitude": 1.298073,
+    "longitude": 103.770421
+  },
+  "SDE4": {
+    "latitude": 1.296795,
+    "longitude": 103.770466
+  },
+  "TC": {
+    "latitude": 1.305857,
+    "longitude": 103.773462
+  },
+  "TP": {
+    "latitude": 1.303998,
+    "longitude": 103.773409
+  },
+  "USP": {
+    "latitude": 1.306576,
+    "longitude": 103.773148
+  },
+  "UT": {
+    "latitude": 1.304196,
+    "longitude": 103.77304
+  },
+  "UTSRC": {
+    "latitude": 1.304273,
+    "longitude": 103.772824
+  },
+  "WC": {
+    "latitude": 1.307085,
+    "longitude": 103.771844
+  },
+  "Y": {
+    "latitude": 1.306764,
+    "longitude": 103.772155
+  },
+  "YSTCM": {
+    "latitude": 1.302336,
+    "longitude": 103.772783
+  }
+}
