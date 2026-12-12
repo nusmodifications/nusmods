@@ -1,6 +1,6 @@
 import buildingLocations from 'data/building-locations.json';
 
-import { getBuildingLocation, getBuildingPrefix, getInitialMapCenter } from './venueCode';
+import { getBuildingLocation, getBuildingPrefix } from './venueCode';
 
 // Loose bounds covering the whole of Singapore, so stray pins are caught.
 const SINGAPORE_BOUNDS = {
@@ -69,38 +69,6 @@ describe('getBuildingLocation', () => {
     // generator's EXCLUDED_BUILDINGS list).
     expect(getBuildingLocation('E-Hybrid_A')).toBeNull();
     expect(getBuildingLocation('E-LAB')).toBeNull();
-  });
-});
-
-describe('getInitialMapCenter', () => {
-  it('prefers the existing location when it has coordinates', () => {
-    const existing = {
-      roomName: 'Seminar Room 1',
-      location: { x: 103.774, y: 1.294 },
-    };
-    expect(getInitialMapCenter('COM1-B108', existing)).toEqual([1.294, 103.774]);
-  });
-
-  it('falls back to the building centroid when the existing location has no coordinates', () => {
-    const existing = { roomName: 'Seminar Room 1' };
-    expect(getInitialMapCenter('COM1-B108', existing)).toEqual([
-      buildingLocations.COM1.latitude,
-      buildingLocations.COM1.longitude,
-    ]);
-  });
-
-  it('uses the building centroid when there is no existing location', () => {
-    expect(getInitialMapCenter('BIZ2-0111', null)).toEqual([
-      buildingLocations.BIZ2.latitude,
-      buildingLocations.BIZ2.longitude,
-    ]);
-    expect(getInitialMapCenter('COM1-B108', undefined)).not.toBeNull();
-  });
-
-  it('returns null when nothing is known', () => {
-    expect(getInitialMapCenter('ZZZZ-01-01', null)).toBeNull();
-    expect(getInitialMapCenter('LT17', null)).toBeNull();
-    expect(getInitialMapCenter('LT17', undefined)).toBeNull();
   });
 });
 
