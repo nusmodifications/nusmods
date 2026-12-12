@@ -10,7 +10,7 @@ permissions:
   contents: read
 
 jobs:
-  ratchet:
+  quality:
     name: No new quality violations
     runs-on: ubuntu-latest
     steps:
@@ -18,5 +18,5 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Quality ratchet
+      - name: Quality check
         run: node quality/scan.mjs --check

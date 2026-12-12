@@ -1,66 +1,61 @@
 # Quality loop
 
-Slop control for this codebase, on the premise that _all code is slop except
-mine_: every suppression and legacy pattern is either fixed, justified, or
-tracked. The loop is a control system — sensor, baseline, controller,
-actuator — that nudges the repo toward its ideal state and never lets it
-regress.
+Keeps the codebase from getting worse while the existing violations get
+fixed. Every suppression (`ts-ignore`, `eslint-disable`) and class component
+is either fixed, allowlisted with a reason, or tracked in
+`quality/baseline.json`. The CI check fails any PR that introduces new
+violations; existing ones are worked down in batches until each count
+reaches zero.
 
 ## Layout
 
-| Artifact                        | Role in the loop                                                                                           |
-| ------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `sgconfig.yml` (repo root)      | ast-grep project config; maps all JS/TS files to the Tsx grammar so one rule set covers `.ts`/`.tsx`/`.js` |
-| `quality/rules/*.yml`           | **Sensor** — what counts as a violation                                                                    |
-| `quality/allowlist.json`        | Deliberate exceptions, each with a reason                                                                  |
-| `quality/baseline.json`         | **Stabiliser** — ratchet state; counts only go down                                                        |
-| `quality/scan.mjs`              | Sensor runner, ratchet gate (`--check`) and baseline writer (`--update`)                                   |
-| `quality/FEEDBACK.md`           | **Human in the loop** — feedback file every loop iteration reads                                           |
-| `.github/workflows/quality.yml` | **Loop trigger** — the gate runs on PRs and pushes to `master`                                             |
+| Artifact                        | What it does                                                                      |
+| ------------------------------- | --------------------------------------------------------------------------------- |
+| `sgconfig.yml` (repo root)      | ast-grep project config; scans all JS/TS files with one rule set                  |
+| `quality/rules/*.yml`           | What counts as a violation                                                        |
+| `quality/allowlist.json`        | Deliberate exceptions, each with a reason                                         |
+| `quality/baseline.json`         | Current violation counts; these only go down                                      |
+| `quality/scan.mjs`              | Runs the scan, compares against the baseline (`--check`), updates it (`--update`) |
+| `quality/FEEDBACK.md`           | Decisions and review notes; read before every batch                               |
+| `.github/workflows/quality.yml` | Runs the check on PRs and pushes to master                                        |
 
 ## Commands
 
 ```bash
-pnpm quality          # human-readable report (counts vs baseline)
-pnpm quality:json     # violations as JSON — input for controllers/dispatch
-pnpm quality:check    # ratchet gate; exits 1 if anything grew (runs in CI)
-pnpm quality:update   # record current state as the new baseline (growth needs --force)
+pnpm quality          # report: counts per rule and file
+pnpm quality:json     # violations as JSON (for picking batch targets)
+pnpm quality:check    # fails if anything grew since the baseline (runs in CI)
+pnpm quality:update   # record current counts as the new baseline (growth needs --force)
 ```
 
 The ast-grep CLI is pinned inside `quality/scan.mjs` (`@ast-grep/cli`); there
-are no workspace dependencies, so the gate runs with just Node.
+are no workspace dependencies, so the check runs with just Node.
 
 ## Current rules
 
 - `no-ts-ignore` — type-error suppressions. Fix the types, or use a justified
-  `ts-expect-error` (it self-removes when the error goes away).
-- `no-eslint-disable` — ESLint-era suppressions. oxlint _honours_ these
-  comments (verified 2026-12-12), so each is an active suppression: scrutinise
-  it, fix the underlying issue, or downgrade to a justified `oxlint-disable`.
+  `ts-expect-error` (it fails once the error is gone).
+- `no-eslint-disable` — ESLint-era suppressions. oxlint still honours these
+  comments (verified 2026-12-12), so each is an active suppression: fix the
+  underlying issue, or keep it only as a justified `oxlint-disable`.
 - `no-class-component` — class components; prefer function components. Error
   boundaries and test fixtures are allowlisted.
 
-## Running the loop
+## Fixing violations in batches
 
-1. **Sensor** — `pnpm quality:json` lists every violation (file, line, text).
-2. **Stabilise** — the CI gate fails any PR that grows the baseline, so the
-   system stops getting worse before we work on making it better.
-3. **Controller** — pick a batch of violations (by rule and directory, with
-   disjoint file sets) and dispatch the actuator.
-4. **Actuator** — a worker (Orca) with a spec containing:
-   - _Intent_ — why this cleanup exists (the "why" a diff can't tell you).
-   - _Acceptance criteria_ — e.g. "rule X count in these files is 0",
+1. `pnpm quality:json` lists every violation (file, line, text).
+2. Pick a batch by rule and directory. Keep batches to disjoint file sets,
+   PRs under ~400 lines, and at most four in flight at once.
+3. Give each worker a spec with:
+   - _Intent_ — why this cleanup exists.
+   - _Acceptance criteria_ — e.g. "the rule count in these files is 0",
      `pnpm check` green in the touched package, no new suppressions added.
    - _Evidence_ — the commands run and their results, captured in the PR.
-5. **Loop** — repeat batches until a rule's baseline hits 0 or its remaining
-   violations are allowlisted with reasons. Trigger today: manual dispatch.
-   Later: scheduled Orca automation, or label-triggered GitHub Actions agent
-   runs (needs agent credentials in repo secrets).
-6. **Human in the loop** — review comments and decisions get appended to
-   `FEEDBACK.md`; controllers read it before dispatching. Repeated comments get
-   codified into new rules or allowlist entries.
-7. **Flow control** — at most 4 workers in flight, disjoint file sets, and each
-   PR stays under ~400 lines (bigger PRs attract more defects).
+4. The PR fixes the violations, then runs `pnpm quality:update` and commits
+   the lowered baseline in the same PR.
+5. Repeat until a rule's count hits 0 or its remainder is allowlisted.
+6. Append decisions and review notes to `FEEDBACK.md`; repeated notes become
+   new rules or allowlist entries.
 
 ## Changing the loop
 
@@ -68,18 +63,24 @@ are no workspace dependencies, so the gate runs with just Node.
   then `pnpm quality:update` to baseline it. Keep rule messages actionable.
 - **New exception** — add an entry to `allowlist.json` with a reason, then
   `pnpm quality:update`.
-- **After a burn-down batch** — run `pnpm quality:update` and commit the
-  lowered baseline _in the same PR_ as the fixes.
 - **Never grow the baseline** without `--force` and an explanation in the PR —
   the baseline diff is reviewed like code.
 
-## Roadmap
+## End state per rule
 
-- `no-oxlint-disable` rule (3 violations today) once `no-eslint-disable` is
-  burnt down, so suppressions can't just migrate to the new syntax.
-- `ast-grep test` fixtures per rule so the rules themselves are regression
-  tested (sample files with expected matches).
-- Reviewer worker (the "argue" step): an independent agent with a different
-  goal challenges each burn-down PR before merge; disagreements and their
-  resolutions are recorded in `FEEDBACK.md`.
-- Preview-environment evidence (the "prove" step) for component conversions.
+When a rule's count reaches 0, move enforcement to whatever needs no custom
+tooling:
+
+- `no-ts-ignore` → enable `@typescript-eslint/ban-ts-comment` (deny) in the
+  package's oxlint config, then delete the rule and its baseline entries.
+  Verified working on oxlint 1.55 — with one caveat: the 2 existing
+  ts-ignores in `Omelette.tsx` and `react.tsx` sit behind `eslint-disable`
+  comments targeting that exact rule, which a linter cannot see. The
+  text-based scan counts all 13.
+- `no-eslint-disable` → no built-in lint rule exists yet (there is an
+  experimental community plugin); this rule stays until one does.
+- `no-class-component` → no lint rule exists; this stays a quality rule, or
+  the category is dropped by decision.
+
+Also on the roadmap: `ast-grep test` fixtures per rule so the rules themselves
+are regression tested, and an independent reviewer worker for fix batches.

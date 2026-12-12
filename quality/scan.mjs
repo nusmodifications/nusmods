@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Sensor and ratchet gate for the NUSMods quality loop. See quality/README.md.
+// Quality scan for the NUSMods quality loop — see quality/README.md.
 //
 // Runs the pinned ast-grep CLI over the repo (project config: sgconfig.yml,
 // rules: quality/rules/), aggregates matches per rule and file, filters
@@ -7,8 +7,8 @@
 //
 // Usage:
 //   node quality/scan.mjs             human-readable report
-//   node quality/scan.mjs --json      violations as JSON (input for controllers)
-//   node quality/scan.mjs --check     ratchet gate; exits 1 if anything grew
+//   node quality/scan.mjs --json      violations as JSON (for picking batch targets)
+//   node quality/scan.mjs --check     compare with the baseline; exits 1 if anything grew
 //   node quality/scan.mjs --update    record current counts as the new baseline
 //                                     (growth requires --force)
 //   node quality/scan.mjs --rule ID   restrict to a single rule (never --update)
@@ -19,7 +19,7 @@ import path from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 
-// Pinned so the gate is reproducible everywhere; bump deliberately after review.
+// Pinned so the check is reproducible everywhere; bump deliberately after review.
 const AST_GREP_PKG = '@ast-grep/cli@0.51.3';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -117,7 +117,7 @@ function buildState(args) {
   return state;
 }
 
-// Compare current state against the baseline. `grew` = ratchet failures;
+// Compare current state against the baseline. `grew` = files over the baseline;
 // `fixed` = violations resolved since the baseline was recorded.
 function compare(state, baseline) {
   const grew = [];
@@ -143,7 +143,7 @@ function compare(state, baseline) {
 
 function printReport(state, baseline) {
   const out = [`Quality loop report (${AST_GREP_PKG})`, ''];
-  if (state.size === 0) out.push('No violations. The loop idles in the ideal state.');
+  if (state.size === 0) out.push('No violations.');
   for (const [ruleId, rule] of [...state].sort()) {
     const baseTotal = baseline.rules?.[ruleId]?.total ?? 0;
     const delta = rule.total - baseTotal;
@@ -156,7 +156,7 @@ function printReport(state, baseline) {
   }
   for (const [ruleId, baseRule] of Object.entries(baseline.rules ?? {})) {
     if (!state.has(ruleId) && baseRule.total > 0) {
-      out.push(`${ruleId}: 0 (-${baseRule.total} vs baseline) — fully burnt down`);
+      out.push(`${ruleId}: 0 (-${baseRule.total} vs baseline) — all fixed`);
       out.push('');
     }
   }
@@ -185,20 +185,21 @@ function main() {
     if (grew.length > 0) {
       process.stderr.write(
         [
-          `Quality ratchet: ${grew.length} rule/file pair(s) grew beyond quality/baseline.json:`,
+          `${grew.length} rule/file pair(s) have more violations than quality/baseline.json:`,
           ...grew.map((g) => `  ${g.file} — ${g.rule}: ${g.current} (baseline ${g.baseline})`),
-          'Fix the new violations, or if the growth is deliberate run',
+          'Fix them, or if the increase is deliberate run',
           '`pnpm quality:update --force` and explain it in the PR.',
           '',
         ].join('\n'),
       );
       process.exit(1);
     }
-    process.stdout.write(
-      fixed > 0
-        ? 'Quality ratchet: OK — violations were fixed since the baseline. Run `pnpm quality:update` to lower it.\n'
-        : 'Quality ratchet: OK — no new violations.\n',
-    );
+    process.stdout.write('OK — no new violations.\n');
+    if (fixed > 0) {
+      process.stdout.write(
+        `${fixed} violation(s) were fixed since the baseline. Run \`pnpm quality:update\` to lower it.\n`,
+      );
+    }
     return;
   }
 

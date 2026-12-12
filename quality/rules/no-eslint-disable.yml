@@ -1,4 +1,4 @@
-# Sensor rule for the quality loop — see quality/README.md.
+# Quality-loop rule — see quality/README.md.
 id: no-eslint-disable
 severity: warning
 message: >-
