@@ -4,7 +4,11 @@
   "scripts": {
     "prepare": "husky",
     "format": "oxfmt",
-    "format:check": "oxfmt --check"
+    "format:check": "oxfmt --check",
+    "quality": "node quality/scan.mjs",
+    "quality:check": "node quality/scan.mjs --check",
+    "quality:update": "node quality/scan.mjs --update",
+    "quality:json": "node quality/scan.mjs --json"
   },
   "devDependencies": {
     "husky": "^9.1.7",

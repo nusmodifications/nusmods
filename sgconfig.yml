@@ -1,0 +1,13 @@
+# ast-grep project config for the quality loop (see quality/README.md).
+# Every JS/TS-family file is scanned with the Tsx grammar — a superset of
+# TypeScript that also parses plain JS — so one rule set covers .ts/.tsx/.js.
+ruleDirs:
+  - quality/rules
+languageGlobs:
+  Tsx:
+    - '**/*.ts'
+    - '**/*.tsx'
+    - '**/*.js'
+    - '**/*.jsx'
+    - '**/*.mjs'
+    - '**/*.cjs'

@@ -1,0 +1,21 @@
+# Sensor rule for the quality loop — see quality/README.md.
+id: no-class-component
+severity: warning
+message: >-
+  Prefer function components. Convert this class component when you touch it;
+  allowlist it in quality/allowlist.json only if it must stay a class (e.g. an
+  error boundary).
+language: tsx
+constraints:
+  BASE:
+    regex: '^(React\.)?(Pure)?Component(<.*>)?$'
+rule:
+  any:
+    - pattern: |
+        class $NAME extends $BASE {
+          $$$BODY
+        }
+    - pattern: |
+        class extends $BASE {
+          $$$BODY
+        }

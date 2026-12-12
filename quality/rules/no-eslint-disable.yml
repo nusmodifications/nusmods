@@ -1,0 +1,10 @@
+# Sensor rule for the quality loop — see quality/README.md.
+id: no-eslint-disable
+severity: warning
+message: >-
+  ESLint-era suppression that oxlint still honours. Scrutinise it: fix the
+  underlying issue, or keep a suppression only as a justified oxlint-disable.
+language: tsx
+rule:
+  kind: comment
+  regex: 'eslint-disable'
