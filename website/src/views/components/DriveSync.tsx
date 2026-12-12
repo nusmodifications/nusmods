@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useDispatch, useStore } from 'react-redux';
 import classnames from 'classnames';
 import { DownloadCloud, UploadCloud } from 'react-feather';
@@ -58,12 +58,13 @@ const HANDLERS: { [K in SaveKind]: Handlers<SaveFor<K>> } = {
   },
 };
 
-// What we are waiting on the user to confirm. The token is short-lived, so we hold on to it
-// only for as long as the confirmation is on screen.
-type Pending<S> = { action: 'save'; token: string; existing: S } | { action: 'load'; save: S };
+// What we are waiting on the user to confirm. The confirmation UI only needs the
+// timestamp to show; the access token is short-lived, so it lives in a ref and never
+// triggers a re-render.
+type Pending<S> = { action: 'save'; savedAt: string } | { action: 'load'; save: S };
 
-function formatSavedAt(save: { savedAt: string }) {
-  return new Date(save.savedAt).toLocaleString();
+function formatSavedAt(savedAt: string) {
+  return new Date(savedAt).toLocaleString();
 }
 
 function errorMessage(error: unknown) {
@@ -85,6 +86,7 @@ type Props<K extends SaveKind> = {
 export default function DriveSync<K extends SaveKind>({ kind, onLoaded }: Props<K>) {
   const dispatch = useDispatch();
   const store = useStore<State>();
+  const tokenRef = useRef<string | null>(null);
   const [isBusy, setIsBusy] = useState(false);
   const [pending, setPending] = useState<Pending<SaveFor<K>> | null>(null);
 
@@ -101,6 +103,12 @@ export default function DriveSync<K extends SaveKind>({ kind, onLoaded }: Props<
 
   const notify = (message: string) => dispatch(openNotification(message));
 
+  const requireToken = () => {
+    const token = tokenRef.current;
+    if (!token) throw new DriveError('Sign-in was lost, please try again', 'auth');
+    return token;
+  };
+
   const run = async (task: () => Promise<void>) => {
     setIsBusy(true);
     try {
@@ -113,9 +121,10 @@ export default function DriveSync<K extends SaveKind>({ kind, onLoaded }: Props<
     }
   };
 
-  const doSave = (token: string) =>
+  const doSave = () =>
     run(async () => {
-      await writeSave(token, kind, handlers.build(store.getState()));
+      await writeSave(requireToken(), kind, handlers.build(store.getState()));
+      tokenRef.current = null;
       setPending(null);
       notify('Saved to Google Drive');
     });
@@ -123,11 +132,13 @@ export default function DriveSync<K extends SaveKind>({ kind, onLoaded }: Props<
   const startSave = () =>
     run(async () => {
       const token = await requestAccessToken();
+      tokenRef.current = token;
       const existing = await readSave(token, kind);
       if (existing) {
-        setPending({ action: 'save', token, existing });
+        setPending({ action: 'save', savedAt: existing.savedAt });
       } else {
         await writeSave(token, kind, handlers.build(store.getState()));
+        tokenRef.current = null;
         notify('Saved to Google Drive');
       }
     });
@@ -135,7 +146,9 @@ export default function DriveSync<K extends SaveKind>({ kind, onLoaded }: Props<
   const startLoad = () =>
     run(async () => {
       const token = await requestAccessToken();
+      tokenRef.current = token;
       const save = await readSave(token, kind);
+      tokenRef.current = null;
       if (!save) {
         notify(`Nothing has been saved to Google Drive yet`);
         return;
@@ -168,22 +181,20 @@ export default function DriveSync<K extends SaveKind>({ kind, onLoaded }: Props<
         <div className={classnames('alert alert-warning', styles.confirm)} role="alert">
           {pending.action === 'save' ? (
             <p>
-              This replaces the copy saved on {formatSavedAt(pending.existing)}. Replace it with
-              what is on this device?
+              This replaces the copy saved on {formatSavedAt(pending.savedAt)}. Replace it with what
+              is on this device?
             </p>
           ) : (
             <p>
               This replaces {handlers.noun} on this device with the copy saved on{' '}
-              {formatSavedAt(pending.save)}. Replace them?
+              {formatSavedAt(pending.save.savedAt)}. Replace them?
             </p>
           )}
           <button
             type="button"
             className="btn btn-danger mr-2"
             disabled={isBusy}
-            onClick={() =>
-              pending.action === 'save' ? doSave(pending.token) : confirmLoad(pending.save)
-            }
+            onClick={() => (pending.action === 'save' ? doSave() : confirmLoad(pending.save))}
           >
             {pending.action === 'save' ? 'Replace saved copy' : 'Replace this device'}
           </button>
@@ -191,7 +202,10 @@ export default function DriveSync<K extends SaveKind>({ kind, onLoaded }: Props<
             type="button"
             className="btn btn-outline-secondary"
             disabled={isBusy}
-            onClick={() => setPending(null)}
+            onClick={() => {
+              tokenRef.current = null;
+              setPending(null);
+            }}
           >
             Cancel
           </button>

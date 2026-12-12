@@ -13,7 +13,7 @@ const ModuleListsSchema = z.record(z.array(z.string()));
 // never overwrites the other.
 export const TimetableSaveSchema = z.object({
   version: z.literal(CLOUD_SAVE_VERSION),
-  savedAt: z.string(),
+  savedAt: z.string().datetime(),
   academicYear: z.string(),
   timetables: z.object({
     lessons: LessonsSchema,
@@ -25,7 +25,7 @@ export const TimetableSaveSchema = z.object({
 
 export const PlannerSaveSchema = z.object({
   version: z.literal(CLOUD_SAVE_VERSION),
-  savedAt: z.string(),
+  savedAt: z.string().datetime(),
   planner: PlannerStateSchema,
 });
 
