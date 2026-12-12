@@ -52,6 +52,18 @@ describe('googleDrive', () => {
       expect(request.data).toContain('"parents":["appDataFolder"]');
       expect(request.data).toContain(SAVE_FILE_NAMES.timetables);
       expect(request.headers?.Authorization).toBe('Bearer token');
+      // Both multipart parts must declare the charset so Drive parses the JSON as UTF-8
+      expect(request.data).toContain('Content-Type: application/json; charset=UTF-8');
+    });
+
+    test('looks up the newest file with that name first', async () => {
+      mockAxios.get.mockResolvedValueOnce(listResult([]));
+      await writeSave('token', 'timetables', timetableSave);
+
+      expect(firstGetConfig()?.params).toMatchObject({
+        spaces: 'appDataFolder',
+        orderBy: 'createdTime desc',
+      });
     });
 
     test('looks up and names the file for the kind being saved', async () => {
