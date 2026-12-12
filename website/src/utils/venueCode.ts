@@ -37,12 +37,16 @@ export function getBuildingLocation(venue: string): BuildingLocation | null {
 }
 
 /**
- * Returns the location to prefill the venue correction form with, as a
+ * Returns the initial map center for the venue correction form, as a
  * [latitude, longitude] tuple: the venue's existing location when it has
  * one, otherwise its building's centroid when known, otherwise null for the
  * caller to fall back to its own default.
+ *
+ * This is only a viewing hint — the form deliberately starts without a pin
+ * so that corrections are placed explicitly (see #4551). The centroids are
+ * never submitted as a location.
  */
-export function getInitialVenueLocation(
+export function getInitialMapCenter(
   venue: string,
   existingLocation: VenueLocation | null | undefined,
 ): [number, number] | null {

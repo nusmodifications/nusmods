@@ -1,6 +1,6 @@
 import buildingLocations from 'data/building-locations.json';
 
-import { getBuildingLocation, getBuildingPrefix, getInitialVenueLocation } from './venueCode';
+import { getBuildingLocation, getBuildingPrefix, getInitialMapCenter } from './venueCode';
 
 // Loose bounds covering the whole of Singapore, so stray pins are caught.
 const SINGAPORE_BOUNDS = {
@@ -72,35 +72,35 @@ describe('getBuildingLocation', () => {
   });
 });
 
-describe('getInitialVenueLocation', () => {
+describe('getInitialMapCenter', () => {
   it('prefers the existing location when it has coordinates', () => {
     const existing = {
       roomName: 'Seminar Room 1',
       location: { x: 103.774, y: 1.294 },
     };
-    expect(getInitialVenueLocation('COM1-B108', existing)).toEqual([1.294, 103.774]);
+    expect(getInitialMapCenter('COM1-B108', existing)).toEqual([1.294, 103.774]);
   });
 
   it('falls back to the building centroid when the existing location has no coordinates', () => {
     const existing = { roomName: 'Seminar Room 1' };
-    expect(getInitialVenueLocation('COM1-B108', existing)).toEqual([
+    expect(getInitialMapCenter('COM1-B108', existing)).toEqual([
       buildingLocations.COM1.latitude,
       buildingLocations.COM1.longitude,
     ]);
   });
 
   it('uses the building centroid when there is no existing location', () => {
-    expect(getInitialVenueLocation('BIZ2-0111', null)).toEqual([
+    expect(getInitialMapCenter('BIZ2-0111', null)).toEqual([
       buildingLocations.BIZ2.latitude,
       buildingLocations.BIZ2.longitude,
     ]);
-    expect(getInitialVenueLocation('COM1-B108', undefined)).not.toBeNull();
+    expect(getInitialMapCenter('COM1-B108', undefined)).not.toBeNull();
   });
 
   it('returns null when nothing is known', () => {
-    expect(getInitialVenueLocation('ZZZZ-01-01', null)).toBeNull();
-    expect(getInitialVenueLocation('LT17', null)).toBeNull();
-    expect(getInitialVenueLocation('LT17', undefined)).toBeNull();
+    expect(getInitialMapCenter('ZZZZ-01-01', null)).toBeNull();
+    expect(getInitialMapCenter('LT17', null)).toBeNull();
+    expect(getInitialMapCenter('LT17', undefined)).toBeNull();
   });
 });
 
