@@ -5,9 +5,12 @@ import { PlannerStateSchema } from './planner';
 export const CLOUD_SAVE_VERSION = 1;
 
 // Lessons are keyed semester -> module code -> lesson type -> lesson IDs (or class numbers)
-const LessonsSchema = z.record(z.record(z.record(z.array(z.string()))));
-const ColorsSchema = z.record(z.record(z.number()));
-const ModuleListsSchema = z.record(z.array(z.string()));
+const LessonsSchema = z.record(
+  z.string(),
+  z.record(z.string(), z.record(z.string(), z.array(z.string()))),
+);
+const ColorsSchema = z.record(z.string(), z.record(z.string(), z.number()));
+const ModuleListsSchema = z.record(z.string(), z.array(z.string()));
 
 // The timetables and the planner are stored as separate files so that saving one
 // never overwrites the other.
