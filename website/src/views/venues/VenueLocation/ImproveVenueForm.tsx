@@ -16,7 +16,6 @@ import { isIOS } from 'bootstrapping/browser';
 
 import mapStyles from 'views/components/map/LocationMap.scss';
 import { captureException } from 'utils/error';
-import { getInitialMapCenter } from 'utils/venueCode';
 import styles from './ImproveVenueForm.scss';
 
 /**
@@ -82,7 +81,7 @@ export default class ImproveVenueForm extends React.PureComponent<Props, State> 
   constructor(props: Props) {
     super(props);
 
-    const { existingLocation, venue } = props;
+    const { existingLocation } = props;
     const locationInfo = {
       roomName: '',
       floor: 1,
@@ -98,10 +97,13 @@ export default class ImproveVenueForm extends React.PureComponent<Props, State> 
     }
 
     this.state = {
-      // The map opens centered on the venue's existing location or building,
-      // but deliberately without a pin: the user has to place one explicitly,
-      // so corrections can't anchor to a wrong default (see #4551).
-      center: getInitialMapCenter(venue, existingLocation) ?? wellKnownLocations['Central Library'],
+      // The map opens centered on the venue's existing location when there is
+      // one, but deliberately without a pin: the user has to place one
+      // explicitly, so corrections can't anchor to a wrong default (see
+      // #4551).
+      center: existingLocation?.location
+        ? [existingLocation.location.y, existingLocation.location.x]
+        : wellKnownLocations['Central Library'],
       reporterEmail: '',
       location: null,
       submitting: false,
