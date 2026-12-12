@@ -1,0 +1,12 @@
+[
+  {
+    "file": "website/src/views/errors/ErrorBoundary.tsx",
+    "rule": "no-class-component",
+    "reason": "React error boundaries must be class components (getDerivedStateFromError / componentDidCatch)."
+  },
+  {
+    "file": "website/src/utils/react.test.tsx",
+    "rule": "no-class-component",
+    "reason": "These classes are the fixtures under test by the react.tsx unit tests."
+  }
+]

@@ -1,0 +1,11 @@
+# Sensor rule for the quality loop — see quality/README.md.
+id: no-ts-ignore
+severity: warning
+message: >-
+  Do not suppress type errors here. Fix the underlying types, or use a
+  ts-expect-error with a written justification when the error is genuinely
+  expected and self-removing.
+language: tsx
+rule:
+  kind: comment
+  regex: '@ts-ignore'
