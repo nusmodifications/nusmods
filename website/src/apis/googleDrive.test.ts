@@ -1,4 +1,4 @@
-import axios from 'axios';
+import axios, { type AxiosRequestConfig } from 'axios';
 import type { Mocked } from 'vitest';
 
 import { CLOUD_SAVE_VERSION, type PlannerSave, type TimetableSave } from 'types/schemas/cloudSave';
@@ -6,6 +6,11 @@ import { DriveError, readSave, SAVE_FILE_NAMES, writeSave } from './googleDrive'
 
 const jest = vi;
 const mockAxios = axios as Mocked<typeof axios>;
+
+/** The config passed to the first `axios.get` call, which is always the file lookup. */
+function firstGetConfig(): AxiosRequestConfig | undefined {
+  return mockAxios.get.mock.calls[0]?.[1] as AxiosRequestConfig | undefined;
+}
 
 const timetableSave: TimetableSave = {
   version: CLOUD_SAVE_VERSION,
@@ -52,7 +57,7 @@ describe('googleDrive', () => {
       mockAxios.get.mockResolvedValueOnce(listResult([]));
       await writeSave('token', 'planner', plannerSave);
 
-      expect(mockAxios.get.mock.calls[0][1]?.params.q).toContain(SAVE_FILE_NAMES.planner);
+      expect(firstGetConfig()?.params?.q).toContain(SAVE_FILE_NAMES.planner);
       expect(mockAxios.request.mock.calls[0][0].data).toContain(SAVE_FILE_NAMES.planner);
     });
 
@@ -88,7 +93,7 @@ describe('googleDrive', () => {
         .mockResolvedValueOnce(listResult(['abc']))
         .mockResolvedValueOnce({ data: plannerSave });
       await expect(readSave('token', 'planner')).resolves.toEqual(plannerSave);
-      expect(mockAxios.get.mock.calls[0][1]?.params.q).toContain(SAVE_FILE_NAMES.planner);
+      expect(firstGetConfig()?.params?.q).toContain(SAVE_FILE_NAMES.planner);
     });
 
     test('rejects data that does not match the schema for that kind', async () => {
