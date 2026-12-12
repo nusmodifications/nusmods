@@ -106,6 +106,13 @@ describe(validateScraperPeriod, () => {
     expect(() => validateScraperPeriod(undefined)).toThrow(/academicYear/);
   });
 
+  it('rejects non-string academic years', () => {
+    expect(() => validateScraperPeriod({ academicYear: ['2026/2027'], semester: 1 })).toThrow(
+      /string/,
+    );
+    expect(() => validateScraperPeriod({ academicYear: 20262027, semester: 1 })).toThrow(/string/);
+  });
+
   it('rejects semesters outside 1-4', () => {
     expect(() => validateScraperPeriod({ academicYear: '2026/2027', semester: 0 })).toThrow(
       /semester/,

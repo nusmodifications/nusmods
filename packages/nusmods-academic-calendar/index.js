@@ -11,10 +11,18 @@ const ACADEMIC_YEAR_RE = /^(\d{4})\/(\d{4})$/;
  * silently serving the wrong academic year.
  */
 function validateScraperPeriod(period) {
-  const yearMatch = ACADEMIC_YEAR_RE.exec(period?.academicYear ?? '');
+  const academicYear = period?.academicYear;
+  // exec() stringifies its argument, so a non-string like ["2026/2027"]
+  // would match — require an actual string first.
+  if (typeof academicYear !== 'string') {
+    throw new Error(
+      `scraper-period.json: academicYear must be a "YYYY/YYYY" string, got ${JSON.stringify(academicYear)}`,
+    );
+  }
+  const yearMatch = ACADEMIC_YEAR_RE.exec(academicYear);
   if (!yearMatch || Number(yearMatch[2]) !== Number(yearMatch[1]) + 1) {
     throw new Error(
-      `scraper-period.json: academicYear must be "YYYY/YYYY" with consecutive years, got ${JSON.stringify(period?.academicYear)}`,
+      `scraper-period.json: academicYear must be "YYYY/YYYY" with consecutive years, got ${JSON.stringify(academicYear)}`,
     );
   }
   if (![1, 2, 3, 4].includes(period?.semester)) {
