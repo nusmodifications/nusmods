@@ -313,8 +313,16 @@ export default class ImproveVenueForm extends React.PureComponent<Props, State> 
               [styles.shake]: this.state.promptUpdateMap,
             })}
           >
-            Click the map to place the pin for {this.props.venue}
+            Click or tap the map to place the pin for {this.props.venue}
           </small>
+
+          {/* Screen reader announcement for the pin placement, which is otherwise
+              only signalled by the map interaction and the fading instructions. */}
+          <p className="sr-only" role="status">
+            {location !== null
+              ? 'Pin placed on the map. Drag the pin to fine-tune, or submit the form.'
+              : ''}
+          </p>
 
           {'geolocation' in navigator && (
             <button

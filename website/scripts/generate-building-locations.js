@@ -92,8 +92,10 @@ function main() {
   const byBuilding = {};
   for (const [venueCode, venue] of Object.entries(venues)) {
     const dashIndex = venueCode.indexOf('-');
-    // Codes without a dash (eg. "LT17") do not identify a building reliably.
-    if (dashIndex <= 0 || !venue.location) {
+    // Codes without a dash (eg. "LT17") do not identify a building reliably,
+    // and codes ending in a dash (eg. "COM1-") are malformed — both are
+    // skipped here and rejected by getBuildingPrefix, so the two stay in sync.
+    if (dashIndex <= 0 || dashIndex === venueCode.length - 1 || !venue.location) {
       continue;
     }
     const building = venueCode.slice(0, dashIndex).toUpperCase();

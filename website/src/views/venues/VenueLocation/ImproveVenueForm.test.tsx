@@ -18,6 +18,12 @@ function getMarker(container: HTMLElement): Element | null {
   return container.querySelector('.leaflet-marker-icon');
 }
 
+function getInstructions(container: HTMLElement): Element {
+  const el = container.querySelector('small.instructions');
+  if (!el) throw new Error('Instructions not rendered');
+  return el;
+}
+
 describe('ImproveVenueForm', () => {
   beforeEach(() => {
     vi.spyOn(axios, 'post').mockResolvedValue({} as never);
@@ -30,7 +36,11 @@ describe('ImproveVenueForm', () => {
   it('starts without a pin and asks the user to place one', () => {
     const { container } = render(<ImproveVenueForm venue="COM1-B108" />);
 
-    expect(screen.getByText('Click the map to place the pin for COM1-B108')).toBeInTheDocument();
+    expect(
+      screen.getByText('Click or tap the map to place the pin for COM1-B108'),
+    ).toBeInTheDocument();
+    expect(getInstructions(container)).not.toHaveClass('moved');
+    expect(screen.getByRole('status')).not.toHaveTextContent('Pin placed');
     // No default pin: the map must not open with a marker (see #4551).
     expect(getMarker(container)).toBeNull();
   });
@@ -45,13 +55,21 @@ describe('ImproveVenueForm', () => {
     // Submitting without a pin does nothing.
     fireEvent.submit(getForm(container));
     expect(axios.post).not.toHaveBeenCalled();
-    expect(screen.getByText(/Click the map to place the pin/)).toBeInTheDocument();
+    expect(screen.getByText(/Click or tap the map to place the pin/)).toBeInTheDocument();
 
     // The "jump to" select places the pin (any updateLocation path works).
+    // Note: Leaflet pan gestures can't be simulated in jsdom, so "panning no
+    // longer places a pin" is covered by code review rather than a test.
     const jumpSelect = container.querySelector('select');
     if (!jumpSelect) throw new Error('Jump select not rendered');
     fireEvent.change(jumpSelect, { target: { value: 'Central Library' } });
     expect(getMarker(container)).not.toBeNull();
+
+    // The instructions fade once a pin exists, and screen readers hear a
+    // status announcement (SCSS resolves to an identity proxy under Vitest,
+    // so the class is inspectable).
+    expect(getInstructions(container)).toHaveClass('moved');
+    expect(screen.getByRole('status')).toHaveTextContent('Pin placed');
 
     fireEvent.submit(getForm(container));
 
