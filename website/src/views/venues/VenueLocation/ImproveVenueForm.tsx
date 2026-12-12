@@ -16,6 +16,7 @@ import { isIOS } from 'bootstrapping/browser';
 
 import mapStyles from 'views/components/map/LocationMap.scss';
 import { captureException } from 'utils/error';
+import { getInitialVenueLocation } from 'utils/venueCode';
 import styles from './ImproveVenueForm.scss';
 
 /**
@@ -81,11 +82,15 @@ export default class ImproveVenueForm extends React.PureComponent<Props, State> 
   constructor(props: Props) {
     super(props);
 
-    const { existingLocation } = props;
+    const { existingLocation, venue } = props;
     const locationInfo = {
       roomName: '',
       floor: 1,
-      location: wellKnownLocations['Central Library'],
+      // Prefill the pin from the venue's building when we know where it is,
+      // so that corrections don't cluster around the Central Library default.
+      // See https://github.com/nusmodifications/nusmods/issues/4551
+      location:
+        getInitialVenueLocation(venue, existingLocation) ?? wellKnownLocations['Central Library'],
     };
 
     // Make sure we copy only non-null values into the new location
@@ -94,10 +99,6 @@ export default class ImproveVenueForm extends React.PureComponent<Props, State> 
 
       if (typeof existingLocation.floor === 'number') {
         locationInfo.floor = existingLocation.floor;
-      }
-
-      if (existingLocation.location) {
-        locationInfo.location = [existingLocation.location.y, existingLocation.location.x];
       }
     }
 

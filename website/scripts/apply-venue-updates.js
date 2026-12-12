@@ -81,6 +81,10 @@ async function downloadIssues() {
   console.log();
 
   fs.writeFileSync(VENUES_PATH, JSON.stringify(venues, null, 2));
+  console.log(
+    'Reminder: regenerate building locations so centroids stay in sync:\n' +
+      'node scripts/generate-building-locations.js',
+  );
 }
 
 downloadIssues();
