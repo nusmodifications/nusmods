@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useDispatch, useStore } from 'react-redux';
 import classnames from 'classnames';
-import { DownloadCloud, UploadCloud } from 'react-feather';
+import { DownloadCloud, Trash2, UploadCloud } from 'react-feather';
 
 import type { Dispatch } from 'types/redux';
 import type { State } from 'types/state';
@@ -15,6 +15,7 @@ import {
 } from 'actions/cloudSave';
 import {
   DriveError,
+  deleteSave,
   isDriveConfigured,
   preloadGisScript,
   readSave,
@@ -61,7 +62,10 @@ const HANDLERS: { [K in SaveKind]: Handlers<SaveFor<K>> } = {
 // What we are waiting on the user to confirm. The confirmation UI only needs the
 // timestamp to show; the access token is short-lived, so it lives in a ref and never
 // triggers a re-render.
-type Pending<S> = { action: 'save'; savedAt: string } | { action: 'load'; save: S };
+type Pending<S> =
+  | { action: 'save'; savedAt: string }
+  | { action: 'load'; save: S }
+  | { action: 'delete'; savedAt: string };
 
 function formatSavedAt(savedAt: string) {
   return new Date(savedAt).toLocaleString();
@@ -169,12 +173,33 @@ export default function DriveSync<K extends SaveKind>({ kind, onLoaded }: Props<
     notify('Loaded from Google Drive');
   };
 
+  const startDelete = () =>
+    run(async () => {
+      tokenRef.current = await requestAccessToken();
+      const existing = await readSave(requireToken(), kind);
+      if (!existing) {
+        notify(`Nothing has been saved to Google Drive yet`);
+        return;
+      }
+
+      setPending({ action: 'delete', savedAt: existing.savedAt });
+    });
+
+  const confirmDelete = () =>
+    run(async () => {
+      await deleteSave(requireToken(), kind);
+      tokenRef.current = null;
+      setPending(null);
+      notify(`Deleted ${handlers.noun} from Google Drive`);
+    });
+
   return (
     <div className={styles.driveSync}>
       <h3 className={styles.heading}>Google Drive</h3>
       <p className={styles.description}>
-        {handlers.description} Only NUSMods can read it, and nothing is uploaded until you click
-        save.
+        {handlers.description} The copy is stored in your own Google Drive, in an app-data folder
+        that is hidden from the Drive file list and can only be read by NUSMods. Nothing is uploaded
+        until you click save.
       </p>
 
       {pending ? (
@@ -184,19 +209,32 @@ export default function DriveSync<K extends SaveKind>({ kind, onLoaded }: Props<
               This replaces the copy saved on {formatSavedAt(pending.savedAt)}. Replace it with what
               is on this device?
             </p>
-          ) : (
+          ) : pending.action === 'load' ? (
             <p>
               This replaces {handlers.noun} on this device with the copy saved on{' '}
               {formatSavedAt(pending.save.savedAt)}. Replace them?
+            </p>
+          ) : (
+            <p>
+              Delete the copy of {handlers.noun} saved on {formatSavedAt(pending.savedAt)} from your
+              Google Drive? This cannot be undone.
             </p>
           )}
           <button
             type="button"
             className="btn btn-danger mr-2"
             disabled={isBusy}
-            onClick={() => (pending.action === 'save' ? doSave() : confirmLoad(pending.save))}
+            onClick={() => {
+              if (pending.action === 'save') doSave();
+              else if (pending.action === 'load') confirmLoad(pending.save);
+              else confirmDelete();
+            }}
           >
-            {pending.action === 'save' ? 'Replace saved copy' : 'Replace this device'}
+            {pending.action === 'save'
+              ? 'Replace saved copy'
+              : pending.action === 'load'
+                ? 'Replace this device'
+                : 'Delete cloud copy'}
           </button>
           <button
             type="button"
@@ -227,6 +265,14 @@ export default function DriveSync<K extends SaveKind>({ kind, onLoaded }: Props<
             onClick={startLoad}
           >
             <DownloadCloud className="svg svg-small" /> Load from Drive
+          </button>
+          <button
+            type="button"
+            className="btn btn-outline-danger btn-svg"
+            disabled={isBusy}
+            onClick={startDelete}
+          >
+            <Trash2 className="svg svg-small" /> Delete cloud copy
           </button>
           {isBusy && <LoadingSpinner small />}
         </div>
