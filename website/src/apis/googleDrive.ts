@@ -170,6 +170,7 @@ async function findSaveFileId(token: string, kind: SaveKind): Promise<string | n
       spaces: 'appDataFolder',
       q: `name = '${SAVE_FILE_NAMES[kind]}'`,
       fields: 'files(id)',
+      orderBy: 'createdTime desc',
       pageSize: 1,
     },
   });
@@ -204,7 +205,7 @@ export async function writeSave<K extends SaveKind>(
     const body =
       `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n` +
       `${JSON.stringify(metadata)}\r\n` +
-      `--${boundary}\r\nContent-Type: application/json\r\n\r\n` +
+      `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n` +
       `${JSON.stringify(save)}\r\n--${boundary}--`;
 
     await axios.request({
