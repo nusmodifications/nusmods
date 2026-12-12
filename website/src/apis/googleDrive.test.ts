@@ -2,7 +2,7 @@ import axios, { type AxiosRequestConfig } from 'axios';
 import type { Mocked } from 'vitest';
 
 import { CLOUD_SAVE_VERSION, type PlannerSave, type TimetableSave } from 'types/schemas/cloudSave';
-import { DriveError, readSave, SAVE_FILE_NAMES, writeSave } from './googleDrive';
+import { deleteSave, DriveError, readSave, SAVE_FILE_NAMES, writeSave } from './googleDrive';
 
 const jest = vi;
 const mockAxios = axios as Mocked<typeof axios>;
@@ -30,6 +30,7 @@ const listResult = (ids: string[]) => ({ data: { files: ids.map((id) => ({ id })
 describe('googleDrive', () => {
   beforeEach(() => {
     jest.spyOn(axios, 'get');
+    jest.spyOn(axios, 'delete').mockResolvedValue({ data: {} });
     jest.spyOn(axios, 'request').mockResolvedValue({ data: {} });
   });
 
@@ -79,6 +80,32 @@ describe('googleDrive', () => {
       await expect(writeSave('token', 'timetables', timetableSave)).rejects.toMatchObject({
         kind: 'auth',
       });
+    });
+  });
+
+  describe(deleteSave, () => {
+    test('deletes the file in appDataFolder', async () => {
+      mockAxios.get.mockResolvedValueOnce(listResult(['abc']));
+      await deleteSave('token', 'planner');
+
+      expect(mockAxios.delete).toHaveBeenCalledWith(
+        'https://www.googleapis.com/drive/v3/files/abc',
+        { headers: { Authorization: 'Bearer token' } },
+      );
+    });
+
+    test('does nothing when there is nothing saved', async () => {
+      mockAxios.get.mockResolvedValueOnce(listResult([]));
+      await deleteSave('token', 'timetables');
+
+      expect(mockAxios.delete).not.toHaveBeenCalled();
+    });
+
+    test('reports a revoked token as an auth error', async () => {
+      mockAxios.get.mockRejectedValueOnce(
+        Object.assign(new Error('403'), { isAxiosError: true, response: { status: 403 } }),
+      );
+      await expect(deleteSave('token', 'planner')).rejects.toMatchObject({ kind: 'auth' });
     });
   });
 

@@ -222,6 +222,18 @@ export async function writeSave<K extends SaveKind>(
   }
 }
 
+/** Deletes the save file for this kind of data, if the user has saved before. */
+export async function deleteSave(token: string, kind: SaveKind): Promise<void> {
+  try {
+    const id = await findSaveFileId(token, kind);
+    if (!id) return;
+
+    await axios.delete(`${DRIVE_FILES_URL}/${id}`, { headers: authHeaders(token) });
+  } catch (error) {
+    wrapNetworkError(error);
+  }
+}
+
 /** Returns the saved data, or null if the user has never saved. */
 export async function readSave<K extends SaveKind>(
   token: string,
