@@ -36,7 +36,7 @@ const PlannerImportButton: FC<Props> = (props: Props) => {
 
     Promise.resolve()
       .then(() => JSON.parse(loaded))
-      .then(PlannerStateSchema.parseAsync)
+      .then((data) => PlannerStateSchema.parseAsync(data))
       .then(upload)
       .catch(() => handleError(PARSE_ERROR_MESSAGE));
   };

@@ -19,7 +19,7 @@ export const CustomModuleSchema = z.object({
   moduleCredit: z.number(),
 });
 
-export const CustomModuleDataSchema = z.record(CustomModuleSchema);
+export const CustomModuleDataSchema = z.record(z.string(), CustomModuleSchema);
 
 export const PlannerStateSchema = z
   .object({
@@ -27,7 +27,7 @@ export const PlannerStateSchema = z
     maxYear: z.string(),
     iblocs: z.boolean(),
     ignorePrereqCheck: z.boolean().optional(),
-    modules: z.record(PlannerTimeSchema),
+    modules: z.record(z.string(), PlannerTimeSchema),
     custom: CustomModuleDataSchema,
   })
   .strip();
