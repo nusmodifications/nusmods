@@ -20,7 +20,11 @@ const SINGAPORE_BOUNDS = { minLat: 1.1, maxLat: 1.5, minLng: 103.5, maxLng: 104.
 
 // A pin further than this from the building centroid is suspicious enough to
 // flag for maintainers; a pin within this distance is confirmed as plausible.
-const QC_WARN_DISTANCE_M = 400;
+// The warn distance sits just above the generator's 200 m outlier-trim
+// radius, so legitimate room pins (inside that radius by construction) are
+// not flagged — while pins anchored at Central Library for buildings 250-400 m
+// away (E3, AS3, E1, …) are.
+const QC_WARN_DISTANCE_M = 250;
 const QC_CONFIRM_DISTANCE_M = 150;
 
 // Venue codes contain letters, digits and a few separators (eg. "E-Hybrid_B",

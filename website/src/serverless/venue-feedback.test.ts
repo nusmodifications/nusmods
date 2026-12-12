@@ -14,10 +14,10 @@ const VENUE = 'COM1-B108';
 const COM1_CENTER: [number, number] = [1.294826, 103.773973];
 // ~215 m from COM1: within the same area but outside the confirm radius.
 const NEARBY: [number, number] = [1.296611, 103.773226];
-// ~350 m north of COM1's centroid: between the confirm and warn thresholds.
-const NEUTRAL_FAR: [number, number] = [1.294826 + 0.003148, 103.773973];
-// ~450 m north of COM1's centroid: just past the warn threshold.
-const WARN_BOUNDARY: [number, number] = [1.294826 + 0.004047, 103.773973];
+// ~240 m north of COM1's centroid: just inside the warn threshold (250 m).
+const NEUTRAL_FAR: [number, number] = [1.294826 + 0.002158, 103.773973];
+// ~260 m north of COM1's centroid: just past the warn threshold.
+const WARN_BOUNDARY: [number, number] = [1.294826 + 0.002338, 103.773973];
 // ~700 m from COM1, near the Science buildings: far enough to be suspicious.
 const FAR: [number, number] = [1.296761, 103.780477];
 
@@ -163,12 +163,12 @@ describe('buildQcNote', () => {
   });
 
   it('stays neutral between the confirm and warn thresholds', () => {
-    // ~350 m: too far to confirm (≤150 m), too close to warn (>400 m).
+    // ~240 m: too far to confirm (≤150 m), too close to warn (>250 m).
     expect(buildQcNote(VENUE, ...NEUTRAL_FAR)).toBeNull();
   });
 
   it('warns just past the warn threshold', () => {
-    // ~450 m from the centroid.
+    // ~260 m from the centroid.
     const note = buildQcNote(VENUE, ...WARN_BOUNDARY);
     expect(note).toContain('⚠️');
   });
