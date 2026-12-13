@@ -1,4 +1,4 @@
-import * as React from 'react';
+import React from 'react';
 import type { LatLng } from 'leaflet';
 import { MapContainer, Marker, TileLayer, useMapEvents } from 'react-leaflet';
 import classnames from 'classnames';

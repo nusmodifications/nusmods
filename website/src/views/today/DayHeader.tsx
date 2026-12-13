@@ -1,4 +1,4 @@
-import * as React from 'react';
+import React from 'react';
 import { castArray, last } from 'lodash-es';
 import { format } from 'date-fns';
 

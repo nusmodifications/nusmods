@@ -1,7 +1,8 @@
 // Imported for side effects, so they have to be right at the top
 import './utils/sentry';
 
-import * as yargs from 'yargs';
+import yargs from 'yargs';
+import type { Options } from 'yargs';
 import { size, mapValues } from 'lodash';
 
 import logger from './services/logger';
@@ -29,7 +30,7 @@ function run(fn: (...args: Array<any>) => Promise<any>) {
   return (...args: Array<any>) => fn(...args).catch(handleFatalError);
 }
 
-const parameters: Record<string, yargs.Options> = {
+const parameters: Record<string, Options> = {
   sem: {
     choices: Semesters,
     type: 'number',

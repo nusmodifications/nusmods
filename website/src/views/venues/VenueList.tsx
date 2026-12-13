@@ -1,4 +1,4 @@
-import * as React from 'react';
+import React from 'react';
 import classnames from 'classnames';
 import { groupBy, toPairs, sortBy } from 'lodash-es';
 import { Link, LinkProps } from 'react-router-dom';
