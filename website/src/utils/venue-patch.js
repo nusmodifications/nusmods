@@ -1,0 +1,163 @@
+/**
+ * Shared venue-patch validation and merge logic.
+ *
+ * Single source of truth for what a venue correction may contain, used by
+ * website/scripts/apply-venue-updates.js (plain Node) and, after the batch-PR
+ * switch, by the venue-feedback endpoint and refresh workflow — so validation
+ * cannot drift between them. Plain JS + JSDoc because the Node consumers run
+ * without a build step (tsconfig has allowJs).
+ *
+ * A venue patch is a field-level update over an existing venues.json entry:
+ * omitted fields AND unknown fields on the existing entry (nusRoomCode,
+ * location.z) are preserved, so a pin-only correction never wipes roomName or
+ * floor.
+ */
+
+const VENUE_CODE_RE = /^[A-Za-z0-9._/-]{1,40}$/;
+
+// Keys that would interact with JavaScript prototypes if applied to
+// venues.json (see generate-building-locations.js EXCLUDED_BUILDINGS rationale).
+const FORBIDDEN_VENUE_CODES = new Set(['__proto__', 'constructor', 'prototype']);
+
+// Loose bounds covering the whole of Singapore.
+const SINGAPORE_BOUNDS = { minLat: 1.1, maxLat: 1.5, minLng: 103.5, maxLng: 104.1 };
+
+const PATCH_KEYS = new Set(['roomName', 'floor', 'location']);
+
+/**
+ * @typedef {object} VenuePatch
+ * @property {string} [roomName]
+ * @property {number|string|null} [floor]
+ * @property {{ x: number, y: number }} [location]
+ */
+
+/**
+ * Returns the venue code as it appears in venues.json when known (case
+ * insensitive match), otherwise the upper-cased code. Grouping proposals by
+ * canonical code keeps case-variant submissions (eg. "com1-b108") from
+ * splitting into separate venues.
+ * @param {string} venue
+ * @param {string[]|undefined} [knownVenueCodes]
+ * @returns {string}
+ */
+function canonicalVenueCode(venue, knownVenueCodes) {
+  if (Array.isArray(knownVenueCodes)) {
+    const lower = venue.toLowerCase();
+    const match = knownVenueCodes.find((code) => code.toLowerCase() === lower);
+    if (match) return match;
+  }
+  return venue.toUpperCase();
+}
+
+/**
+ * @param {unknown} venue
+ * @returns {string|null} error message, or null when valid
+ */
+function validateVenueCode(venue) {
+  if (typeof venue !== 'string' || !VENUE_CODE_RE.test(venue)) {
+    return 'venue code must match [A-Za-z0-9._/-]{1,40}';
+  }
+  if (FORBIDDEN_VENUE_CODES.has(venue)) {
+    return 'venue code collides with a JavaScript prototype key';
+  }
+  return null;
+}
+
+/**
+ * Validates one venue's patch (the value side of a proposal). Unknown patch
+ * fields are rejected rather than merged, so junk cannot reach venues.json.
+ * @param {unknown} patch
+ * @returns {string|null} error message, or null when valid
+ */
+function validatePatch(patch) {
+  if (patch === null || typeof patch !== 'object' || Array.isArray(patch)) {
+    return 'patch must be an object';
+  }
+  for (const key of Object.keys(patch)) {
+    if (!PATCH_KEYS.has(key)) {
+      return `unknown patch field "${key}"`;
+    }
+    if (key === 'roomName') {
+      const room = patch.roomName;
+      if (typeof room !== 'string' || room.trim() === '' || room.length > 120) {
+        return 'roomName must be a 1-120 character string';
+      }
+    } else if (key === 'floor') {
+      const floor = patch.floor;
+      const numeric =
+        typeof floor === 'number' && Number.isFinite(floor) && floor >= -10 && floor <= 50;
+      const textual = typeof floor === 'string' && floor.trim() !== '' && floor.length <= 20;
+      const empty = floor === null;
+      if (!(numeric || textual || empty)) {
+        return 'floor must be a number in [-10, 50], a short string, or null';
+      }
+    } else if (key === 'location') {
+      const location = patch.location;
+      if (location === null || typeof location !== 'object' || Array.isArray(location)) {
+        return 'location must be an object with numeric x and y';
+      }
+      const { x, y } = location;
+      const finite = (value) => typeof value === 'number' && Number.isFinite(value);
+      if (!finite(x) || !finite(y)) {
+        return 'location x and y must be finite numbers';
+      }
+      if (
+        y < SINGAPORE_BOUNDS.minLat ||
+        y > SINGAPORE_BOUNDS.maxLat ||
+        x < SINGAPORE_BOUNDS.minLng ||
+        x > SINGAPORE_BOUNDS.maxLng
+      ) {
+        return 'location is outside Singapore';
+      }
+      const extra = Object.keys(location).filter((field) => field !== 'x' && field !== 'y');
+      if (extra.length) {
+        return `unknown location fields: ${extra.join(', ')}`;
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * Validates a whole proposal — the single-venue map a correction carries,
+ * eg. `{ "COM1-B108": { "location": { "x": 103.77, "y": 1.29 } } }`.
+ * @param {unknown} proposal
+ * @returns {{ ok: true, venue: string, patch: VenuePatch } | { ok: false, error: string }}
+ */
+function validateProposal(proposal) {
+  if (proposal === null || typeof proposal !== 'object' || Array.isArray(proposal)) {
+    return { ok: false, error: 'proposal must be an object' };
+  }
+  const venues = Object.keys(proposal);
+  if (venues.length !== 1) {
+    return { ok: false, error: 'proposal must contain exactly one venue' };
+  }
+  const venue = venues[0];
+  const codeError = validateVenueCode(venue);
+  if (codeError) return { ok: false, error: codeError };
+  const patchError = validatePatch(proposal[venue]);
+  if (patchError) return { ok: false, error: `venue ${venue}: ${patchError}` };
+  return { ok: true, venue, patch: proposal[venue] };
+}
+
+/**
+ * Field-level merge over an existing entry: fields the patch omits and
+ * unknown fields on the existing entry survive.
+ * @param {object|undefined} existing
+ * @param {VenuePatch} patch validated by validatePatch
+ * @returns {VenuePatch & Record<string, unknown>}
+ */
+function patchVenueEntry(existing, patch) {
+  return { ...existing, ...patch };
+}
+
+module.exports = {
+  VENUE_CODE_RE,
+  FORBIDDEN_VENUE_CODES,
+  SINGAPORE_BOUNDS,
+  canonicalVenueCode,
+  validateVenueCode,
+  validatePatch,
+  validateProposal,
+  patchVenueEntry,
+};
