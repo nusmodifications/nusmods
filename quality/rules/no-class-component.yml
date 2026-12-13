@@ -5,9 +5,26 @@ message: >-
   allowlist it in quality/allowlist.json only if it must stay a class (e.g. an
   error boundary).
 language: tsx
-# Kind-based so type params on the class name, decorators, `abstract` and
-# class expressions still match; `extends_clause` is class-only, so interface
-# extends lists are excluded. `[\s\S]` lets type arguments span lines.
+# Base identified by its node (identifier / member_expression / parenthesized),
+# not by clause text, so comments around or inside type arguments cannot hide
+# a class. `has` sees direct children only (ast-grep 0.51.3).
 rule:
   kind: extends_clause
-  regex: '^extends\s+\(?\s*((React\s*\.\s*)?(Pure)?Component|SearchkitComponent)\s*(<[\s\S]*>)?\s*\)?$'
+  has:
+    any:
+      - all:
+          - kind: identifier
+          - regex: '^(Pure)?Component$|^SearchkitComponent$'
+      - all:
+          - kind: member_expression
+          - regex: '^React\s*\.\s*(Pure)?Component$'
+      - all:
+          - kind: parenthesized_expression
+          - has:
+              any:
+                - all:
+                    - kind: identifier
+                    - regex: '^(Pure)?Component$|^SearchkitComponent$'
+                - all:
+                    - kind: member_expression
+                    - regex: '^React\s*\.\s*(Pure)?Component$'
