@@ -13,8 +13,13 @@ export default academicCalendar;
 
 export declare const scraperPeriod: Readonly<{
   academicYear: string;
-  semester: 1 | 2;
+  semester: 1 | 2 | 3 | 4;
 }>;
+
+export declare function validateScraperPeriod(period: unknown): {
+  academicYear: string;
+  semester: 1 | 2 | 3 | 4;
+};
 
 export declare function subtractAcadYear(acadYear: string): string;
 
