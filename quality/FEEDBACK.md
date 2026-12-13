@@ -12,9 +12,11 @@ or allowlist entries (`quality/allowlist.json`).
   the same branch:
   - `no-class-component` is now kind-based (anchored on `extends_clause`):
     catches type params on the class name, decorated/abstract classes, named
-    class expressions and parenthesized bases; `SearchkitComponent` bases are
-    matched too. The 4 real Searchkit class components are allowlisted with
-    reasons (conversion impractical); raw count 41 → 45, counted stays 37.
+    class expressions, parenthesized bases and multi-line type arguments
+    (the last found by a Greptile review comment, reproduced with a probe,
+    fixed the same day); `SearchkitComponent` bases are matched too. The 4
+    real Searchkit class components are allowlisted with reasons
+    (conversion impractical); raw count 41 → 45, counted stays 37.
   - `no-eslint-disable` → `no-lint-disable`: counts both directive spellings
     (oxlint honours both); +3 in TestApi.ts. Baseline re-recorded: 168 total
     (118 + 13 + 37).

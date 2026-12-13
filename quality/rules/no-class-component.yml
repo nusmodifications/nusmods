@@ -14,8 +14,10 @@ language: tsx
 # class heritage — interface `extends` lists are a different node — so the
 # kind anchor cannot pick those up. The trailing `\)?$` anchor rejects
 # lookalikes (ComponentRegistry, SearchkitComponentProps, MyComponent).
+# Type arguments may span lines, so that group uses `[\s\S]` — a plain `.`
+# excludes newlines and let multi-line type arguments slip through.
 # Residual gap (accepted): aliased bases (`import { Component as C }`) are
 # indistinguishable from a local class named C without type information.
 rule:
   kind: extends_clause
-  regex: '^extends\s+\(?\s*((React\s*\.\s*)?(Pure)?Component|SearchkitComponent)\s*(<.*>)?\s*\)?$'
+  regex: '^extends\s+\(?\s*((React\s*\.\s*)?(Pure)?Component|SearchkitComponent)\s*(<[\s\S]*>)?\s*\)?$'
