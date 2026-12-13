@@ -5,6 +5,10 @@
  * server consumes. These match the JSON served by the CDN (the frontend-only
  * computed fields such as `lessonMap` are omitted here).
  *
+ * The server deploys as a standalone Vercel function that cannot import from
+ * the website package, so the shapes are duplicated here — keep them in sync
+ * when the v2 API changes. The TODO below tracks removing the duplication.
+ *
  * TODO(shared-types): extract into a `packages/nusmods-types` package so the
  * website, scraper and this server share a single source of truth.
  */
