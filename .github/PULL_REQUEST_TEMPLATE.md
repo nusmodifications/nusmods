@@ -19,7 +19,9 @@ Point form, one line per decision the diff can't explain: why this
 approach, what you rejected, where to start reviewing. Don't restate
 the change file-by-file — we'll read the diff.
 
-UI change or visual fix? A before/after image or gif is required.
+Required evidence by change type:
+- UI change or visual fix: screenshots on all platforms
+- Backend or API change: a sample request/response or log excerpt
 -->
 
 ## Other Information
