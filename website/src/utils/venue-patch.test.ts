@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
-import { canonicalVenueCode, patchVenueEntry, validateProposal } from './venue-patch';
+import {
+  canonicalVenueCode,
+  patchVenueEntry,
+  validateProposal,
+  validateSubmission,
+} from './venue-patch';
 import {
   caseVariantDuplicateGroups,
   latestProposalFrom,
@@ -138,6 +143,60 @@ describe('latestProposalFrom', () => {
 
   it('returns null when nothing parses', () => {
     expect(latestProposalFrom('no blocks here', [{ body: 'also none', login: 'x' }])).toBe(null);
+  });
+});
+
+describe('validateSubmission', () => {
+  const valid = {
+    venue: 'COM1-B108',
+    room: 'Lab 2',
+    floor: -1,
+    latlng: [1.2948, 103.774],
+  };
+
+  it('accepts a valid submission and trims the room name', () => {
+    const result = validateSubmission({ ...valid, room: '  Lab 2  ' });
+    expect(result.valid).toBe(true);
+    if (result.valid) {
+      expect(result.submission.roomName).toBe('Lab 2');
+      expect(result.submission.latitude).toBe(1.2948);
+      expect(result.submission.longitude).toBe(103.774);
+    }
+  });
+
+  it('rejects malformed and prototype-colliding venue codes', () => {
+    for (const venue of ['COM 1', '__proto__', 'toString', 'a'.repeat(41)]) {
+      expect(validateSubmission({ ...valid, venue }).valid, venue).toBe(false);
+    }
+  });
+
+  it('rejects control characters and bad room lengths', () => {
+    expect(validateSubmission({ ...valid, room: 'a\u0000b' }).valid).toBe(false);
+    expect(validateSubmission({ ...valid, room: '  ' }).valid).toBe(false);
+    expect(validateSubmission({ ...valid, room: 'x'.repeat(121) }).valid).toBe(false);
+  });
+
+  it('rejects non-integer or out-of-range floors', () => {
+    for (const floor of [51, -11, 2.5, 'B1', null]) {
+      expect(validateSubmission({ ...valid, floor }).valid, String(floor)).toBe(false);
+    }
+  });
+
+  it('rejects latlng outside Singapore', () => {
+    expect(validateSubmission({ ...valid, latlng: [0, 0] }).valid).toBe(false);
+    expect(validateSubmission({ ...valid, latlng: [1.29, 12] }).valid).toBe(false);
+    expect(validateSubmission({ ...valid, latlng: [1.29] }).valid).toBe(false);
+  });
+
+  it('validates the optional reporter email', () => {
+    expect(validateSubmission({ ...valid, reporterEmail: 'a@b.co' }).valid).toBe(true);
+    expect(validateSubmission({ ...valid, reporterEmail: '' }).valid).toBe(true);
+    expect(validateSubmission({ ...valid, reporterEmail: 'nope' }).valid).toBe(false);
+  });
+
+  it('rejects non-object bodies', () => {
+    expect(validateSubmission(null).valid).toBe(false);
+    expect(validateSubmission('x').valid).toBe(false);
   });
 });
 

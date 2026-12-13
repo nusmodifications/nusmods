@@ -23,6 +23,8 @@ const PATCH_KEYS = new Set(['roomName', 'floor', 'location']);
 // eslint-disable-next-line no-control-regex -- matches C0 controls + DEL; that is the point
 const CONTROL_CHARS_RE = /[\u0000-\u001f\u007f]/;
 
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
 /**
  * @typedef {object} VenuePatch
  * @property {string} [roomName]
@@ -168,6 +170,87 @@ function patchVenueEntry(existing, patch) {
   return merged;
 }
 
+/**
+ * Validates the JSON body posted by the venue correction form:
+ * { venue, room, floor, latlng: [lat, lng], reporterEmail?, debug? }.
+ * Shared by the intake endpoint and the batch scripts so validation cannot
+ * drift between them.
+ * @param {unknown} body
+ * @returns {{ valid: true, submission: { venue: string, roomName: string, floor: number, latitude: number, longitude: number, reporterEmail?: string, debug?: boolean } } | { valid: false, error: string }}
+ */
+function validateSubmission(body) {
+  if (typeof body !== 'object' || body === null) {
+    return { valid: false, error: 'Request body must be a JSON object' };
+  }
+  const { venue, room, floor, latlng, reporterEmail, debug } = body;
+
+  const codeError = validateVenueCode(venue);
+  if (codeError) {
+    return { valid: false, error: codeError };
+  }
+
+  if (typeof room !== 'string') {
+    return { valid: false, error: 'room must be a string' };
+  }
+  if (CONTROL_CHARS_RE.test(room)) {
+    return { valid: false, error: 'room must not contain control characters' };
+  }
+  if (room.trim() === '' || room.trim().length > 120) {
+    return { valid: false, error: 'room must be between 1 and 120 characters' };
+  }
+
+  if (typeof floor !== 'number' || !Number.isInteger(floor) || floor < -10 || floor > 50) {
+    return { valid: false, error: 'floor must be an integer between -10 and 50' };
+  }
+
+  if (
+    !Array.isArray(latlng) ||
+    latlng.length !== 2 ||
+    !Number.isFinite(latlng[0]) ||
+    !Number.isFinite(latlng[1])
+  ) {
+    return { valid: false, error: 'latlng must be a [latitude, longitude] pair' };
+  }
+  const [latitude, longitude] = latlng;
+  if (
+    latitude < SINGAPORE_BOUNDS.minLat ||
+    latitude > SINGAPORE_BOUNDS.maxLat ||
+    longitude < SINGAPORE_BOUNDS.minLng ||
+    longitude > SINGAPORE_BOUNDS.maxLng
+  ) {
+    return { valid: false, error: 'latlng is outside Singapore' };
+  }
+
+  let email;
+  if (reporterEmail !== undefined && reporterEmail !== null && reporterEmail !== '') {
+    if (
+      typeof reporterEmail !== 'string' ||
+      reporterEmail.length > 254 ||
+      !EMAIL_RE.test(reporterEmail)
+    ) {
+      return { valid: false, error: 'reporterEmail must be a valid email address' };
+    }
+    email = reporterEmail;
+  }
+
+  if (debug !== undefined && typeof debug !== 'boolean') {
+    return { valid: false, error: 'debug must be a boolean' };
+  }
+
+  return {
+    valid: true,
+    submission: {
+      venue,
+      roomName: room.trim(),
+      floor,
+      latitude,
+      longitude,
+      reporterEmail: email,
+      debug,
+    },
+  };
+}
+
 module.exports = {
   VENUE_CODE_RE,
   SINGAPORE_BOUNDS,
@@ -176,4 +259,5 @@ module.exports = {
   validatePatch,
   validateProposal,
   patchVenueEntry,
+  validateSubmission,
 };
