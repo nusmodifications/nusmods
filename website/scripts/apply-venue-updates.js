@@ -1,22 +1,35 @@
 #!/usr/bin/env node
 
+/**
+ * Downloads location update issues from GitHub and applies them to venues.json.
+ *
+ * Hardening (round-3/4 review): paginated fetches that throw on truncation,
+ * pull-request entries skipped, GITHUB_TOKEN honoured (unauthenticated 60/hr
+ * dies under pagination), proposals validated through the shared venue-patch
+ * module, proposals grouped across issues by canonical venue code, and venues
+ * with competing proposals are flagged and skipped instead of auto-resolved.
+ */
+
 const path = require('path');
 const fs = require('fs');
-const last = require('lodash/last');
+const {
+  canonicalVenueCode,
+  validateProposal,
+  patchVenueEntry,
+} = require('../src/utils/venue-patch.js');
 
 const VENUES_PATH = path.join(__dirname, '../src/data/venues.json');
-
-/**
- * Downloads location update issues from GitHub and allows for easy
- * copy pasting into venues.json
- */
-
 const ISSUES_URL = 'https://api.github.com/repos/nusmodifications/nusmods/issues';
+const PER_PAGE = 100;
+const MAX_PAGES = 20;
 
 /**
- * Returns the last code block from the issue
+ * Returns the last code block from an issue body or comment.
+ * @param {string} body
+ * @returns {string|undefined}
  */
 function getCodeBlock(body) {
+  if (typeof body !== 'string') return undefined;
   const lines = body.trim().split('\n');
 
   const blocks = [];
@@ -41,46 +54,176 @@ function getCodeBlock(body) {
     }
   });
 
-  return last(blocks);
+  return blocks[blocks.length - 1];
 }
 
-async function downloadIssues() {
-  // eslint-disable-next-line import/no-dynamic-require, global-require
-  let venues = require(VENUES_PATH);
+function headers() {
+  const h = { 'user-agent': 'nusmodifications' };
+  if (process.env.GITHUB_TOKEN) {
+    h.Authorization = `Bearer ${process.env.GITHUB_TOKEN}`;
+  }
+  return h;
+}
 
-  const url = new URL(ISSUES_URL);
-  url.searchParams.append('labels', 'venue data');
-  url.searchParams.append('state', 'open');
-  url.searchParams.append('direction', 'asc');
+async function fetchJson(url) {
+  const res = await fetch(url, { headers: headers() });
+  if (!res.ok) {
+    throw new Error(`GitHub API responded with ${res.status} for ${url}`);
+  }
+  return res.json();
+}
 
-  const res = await fetch(url, {
-    headers: {
-      'user-agent': 'nusmodifications',
-    },
-  });
+/**
+ * Fetches every page of a paginated list, throwing rather than silently
+ * truncating (a truncated read would apply a stale proposal as latest).
+ */
+async function fetchAllPages(baseUrl) {
+  const items = [];
+  for (let page = 1; page <= MAX_PAGES; page++) {
+    const separator = baseUrl.includes('?') ? '&' : '?';
+    const batch = await fetchJson(`${baseUrl}${separator}per_page=${PER_PAGE}&page=${page}`);
+    if (!Array.isArray(batch)) {
+      throw new Error(`expected a JSON array from ${baseUrl}`);
+    }
+    items.push(...batch);
+    if (batch.length < PER_PAGE) {
+      return items;
+    }
+  }
+  throw new Error(`pagination truncated after ${MAX_PAGES} pages for ${baseUrl}`);
+}
 
-  const issues = await res.json();
+/**
+ * Collects the valid proposals from an issue body and its comments, in
+ * chronological order; the latest valid one wins within a single issue.
+ * Invalid blocks are logged and skipped, never merged.
+ * @param {string} issueBody
+ * @param {string[]} commentBodies
+ * @returns {{ ok: true, venue: string, patch: import('../src/utils/venue-patch.js').VenuePatch }|null}
+ */
+function latestProposalFrom(issueBody, commentBodies) {
+  let latest = null;
+  for (const text of [issueBody, ...commentBodies]) {
+    const codeBlock = getCodeBlock(text);
+    if (!codeBlock) continue;
 
-  const issuesFound = [];
-  issues.forEach((issue) => {
-    const codeBlock = getCodeBlock(issue.body);
-    let data;
-
+    let parsed;
     try {
-      data = JSON.parse(`{${codeBlock}}`);
-    } catch (e) {
-      console.error(`Cannot parse\n${codeBlock}\nas JSON`);
-      return;
+      parsed = JSON.parse(`{${codeBlock}}`);
+    } catch {
+      console.error(`Cannot parse code block as JSON:\n${codeBlock}`);
+      continue;
     }
 
-    issuesFound.push([issue.number, Object.keys(data)[0]]);
-    venues = { ...venues, ...data };
-  });
+    const proposal = validateProposal(parsed);
+    if (!proposal.ok) {
+      console.error(`Skipping invalid proposal: ${proposal.error}`);
+      continue;
+    }
+    latest = proposal;
+  }
+  return latest;
+}
 
-  console.log(issuesFound.map(([id, venue]) => `Closes #${id} - ${venue}`).join('\n'));
-  console.log();
+/**
+ * Existing venues.json keys that differ only by case (legacy duplicates).
+ * @param {object} venues
+ * @returns {string[][]}
+ */
+function caseVariantDuplicateGroups(venues) {
+  const byLower = new Map();
+  for (const key of Object.keys(venues)) {
+    const lower = key.toLowerCase();
+    const group = byLower.get(lower);
+    if (group) group.push(key);
+    else byLower.set(lower, [key]);
+  }
+  return [...byLower.values()].filter((group) => group.length > 1);
+}
+
+async function main() {
+  // eslint-disable-next-line import/no-dynamic-require, global-require
+  const venues = require(VENUES_PATH);
+  const knownCodes = Object.keys(venues);
+
+  const issues = (
+    await fetchAllPages(`${ISSUES_URL}?labels=venue data&state=open&direction=asc`)
+  ).filter((issue) => !issue.pull_request);
+
+  // Group every venue's proposals across issues by canonical code.
+  const byVenue = new Map();
+  for (const issue of issues) {
+    const comments = await fetchAllPages(`${ISSUES_URL}/${issue.number}/comments`);
+    const proposal = latestProposalFrom(
+      issue.body,
+      comments.map((comment) => comment.body),
+    );
+    if (!proposal) continue;
+
+    const canonical = canonicalVenueCode(proposal.venue, knownCodes);
+    const list = byVenue.get(canonical) ?? [];
+    list.push({ issue, proposal });
+    byVenue.set(canonical, list);
+  }
+
+  const applied = [];
+  const contested = [];
+
+  for (const [canonical, list] of byVenue) {
+    const distinct = new Map();
+    for (const entry of list) {
+      const key = JSON.stringify(entry.proposal.patch);
+      if (!distinct.has(key)) distinct.set(key, []);
+      distinct.get(key).push(entry);
+    }
+
+    const issuesForCanonical = list.map((entry) => entry.issue.number);
+
+    if (distinct.size !== 1) {
+      contested.push([canonical, issuesForCanonical, distinct.size]);
+      continue;
+    }
+
+    const entries = distinct.values().next().value;
+    const venue = entries[0].proposal.venue;
+    const existingKey = knownCodes.find((key) => key.toLowerCase() === canonical.toLowerCase());
+    const targetKey = existingKey ?? venue;
+
+    venues[targetKey] = patchVenueEntry(venues[targetKey], entries[0].proposal.patch);
+    applied.push([issuesForCanonical, targetKey]);
+  }
+
+  if (applied.length) {
+    console.log(
+      applied
+        .map(([numbers, venue]) => `Closes ${numbers.map((n) => `#${n}`).join(' #')} - ${venue}`)
+        .join('\n'),
+    );
+  }
+  for (const [canonical, numbers, count] of contested) {
+    console.error(
+      `⚠ ${count} competing proposals for ${canonical} (issues ${numbers
+        .map((n) => `#${n}`)
+        .join(', ')}) — not applied; maintainer to select`,
+    );
+  }
+  const dupGroups = caseVariantDuplicateGroups(venues);
+  if (dupGroups.length) {
+    console.error(
+      `⚠ pre-existing case-variant duplicate venue keys:\n${dupGroups
+        .map((group) => `  ${group.join(' / ')}`)
+        .join('\n')}`,
+    );
+  }
 
   fs.writeFileSync(VENUES_PATH, JSON.stringify(venues, null, 2));
 }
 
-downloadIssues();
+if (require.main === module) {
+  main().catch((err) => {
+    console.error(err.message);
+    process.exit(1);
+  });
+}
+
+module.exports = { getCodeBlock, latestProposalFrom, caseVariantDuplicateGroups, fetchAllPages };
