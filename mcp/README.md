@@ -54,9 +54,13 @@ From the repo root (`pnpm install` once for the whole workspace), then:
 
 ```sh
 cd mcp
-cp .env.example .env      # optional; defaults are baked in
 pnpm dev                  # http://localhost:3000/mcp
 ```
+
+Environment variables are all optional overrides (see `.env.example`): the academic
+year defaults to the shared
+[`scraper-period.json`](../packages/nusmods-academic-calendar/scraper-period.json)
+config and the upstreams to the public NUSMods endpoints.
 
 Inspect it with the MCP Inspector:
 
@@ -83,9 +87,12 @@ function and `/` to the health check. Environment variables (all optional, see
 
 ## Maintenance
 
-The academic year in `src/config.ts` must be bumped once a year — this is
-tracked in the repo-root [MAINTENANCE.md](../MAINTENANCE.md) checklist alongside
-the website's `app-config.json` update.
+The academic year defaults to the shared
+[`scraper-period.json`](../packages/nusmods-academic-calendar/scraper-period.json)
+the nus-v2 scraper reads — the repo-root [MAINTENANCE.md](../MAINTENANCE.md)
+PR1 step updates it once a year for the whole repo, so there is no
+MCP-specific bump. `search_modules` is unaffected by the rollover: the
+`modules_v2` index is always current-year.
 
 ## Roadmap
 
