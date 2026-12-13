@@ -19,18 +19,17 @@ import { captureException } from 'utils/error';
 import styles from './ImproveVenueForm.scss';
 
 /**
- * Calls `onLocationSelected` whenever the map is dragged or clicked on.
+ * Calls `onLocationSelected` when the map is clicked on. Pan gestures do not
+ * place a pin.
  *
  * This component exists as passing `eventHandlers` to `MapContainer` has no
  * effect. See: https://github.com/PaulLeCam/react-leaflet/issues/779
  */
 const MapLocationSelector: React.FC<{
-  onLocationSelected: (latlng: LatLng, isFinal: boolean) => void;
+  onLocationSelected: (latlng: LatLng) => void;
 }> = ({ onLocationSelected }) => {
-  const map = useMapEvents({
-    drag: () => onLocationSelected(map.getCenter(), false),
-    dragend: () => onLocationSelected(map.getCenter(), true),
-    click: ({ latlng }) => onLocationSelected(latlng, true),
+  useMapEvents({
+    click: ({ latlng }) => onLocationSelected(latlng),
   });
   return null;
 };
@@ -46,10 +45,10 @@ type State = {
   reporterEmail: string;
   roomName: string;
   floor: number;
-  location: LatLngTuple;
+  // The pin the user placed; null until they place one explicitly.
+  location: LatLngTuple | null;
 
   // Form state
-  latlngUpdated: boolean;
   submitting: boolean;
   submitted: boolean;
   isMapExpanded: boolean;
@@ -85,7 +84,6 @@ export default class ImproveVenueForm extends React.PureComponent<Props, State> 
     const locationInfo = {
       roomName: '',
       floor: 1,
-      location: wellKnownLocations['Central Library'],
     };
 
     // Make sure we copy only non-null values into the new location
@@ -95,16 +93,14 @@ export default class ImproveVenueForm extends React.PureComponent<Props, State> 
       if (typeof existingLocation.floor === 'number') {
         locationInfo.floor = existingLocation.floor;
       }
-
-      if (existingLocation.location) {
-        locationInfo.location = [existingLocation.location.y, existingLocation.location.x];
-      }
     }
 
     this.state = {
-      center: locationInfo.location,
+      center: existingLocation?.location
+        ? [existingLocation.location.y, existingLocation.location.x]
+        : wellKnownLocations['Central Library'],
       reporterEmail: '',
-      latlngUpdated: false,
+      location: null,
       submitting: false,
       submitted: false,
       isMapExpanded: false,
@@ -116,9 +112,10 @@ export default class ImproveVenueForm extends React.PureComponent<Props, State> 
   onSubmit = (evt: React.SyntheticEvent<HTMLFormElement>) => {
     evt.preventDefault();
 
-    // Don't allow the user to submit without changing the latlng on the map
-    if (!this.state.latlngUpdated) {
-      // Shake the prompt a little to prompt the user to update the map
+    const { location } = this.state;
+
+    if (!location) {
+      // Shake the prompt a little to prompt the user to place the pin
       this.setState({ promptUpdateMap: true });
       setTimeout(() => this.setState({ promptUpdateMap: false }), 500);
       return;
@@ -126,7 +123,7 @@ export default class ImproveVenueForm extends React.PureComponent<Props, State> 
 
     this.setState({ submitting: true });
 
-    const { reporterEmail, roomName, location, floor } = this.state;
+    const { reporterEmail, roomName, floor } = this.state;
     const { venue } = this.props;
 
     axios
@@ -168,7 +165,6 @@ export default class ImproveVenueForm extends React.PureComponent<Props, State> 
           ? latlng
           : [latlng.lat, latlng.lng];
         draft.location = latlngTuple;
-        draft.latlngUpdated = true;
 
         if (updateViewport) {
           draft.center = latlngTuple;
@@ -272,15 +268,17 @@ export default class ImproveVenueForm extends React.PureComponent<Props, State> 
           <MapContainer className={mapStyles.map} center={this.state.center} zoom={18} maxZoom={18}>
             <MapViewportChanger center={this.state.center} />
             <MapLocationSelector onLocationSelected={this.updateLocation} />
-            <Marker
-              position={location}
-              icon={markerIcon}
-              eventHandlers={{
-                dragend: (evt) => this.updateLocation(evt.target.getLatLng()),
-              }}
-              draggable
-              autoPan
-            />
+            {location && (
+              <Marker
+                position={location}
+                icon={markerIcon}
+                eventHandlers={{
+                  dragend: (evt) => this.updateLocation(evt.target.getLatLng()),
+                }}
+                draggable
+                autoPan
+              />
+            )}
             <TileLayer
               attribution='&amp;copy <a href="http://osm.org/copyright">OpenStreetMap</a> contributors'
               url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
@@ -307,12 +305,18 @@ export default class ImproveVenueForm extends React.PureComponent<Props, State> 
 
           <small
             className={classnames(styles.instructions, {
-              [styles.moved]: this.state.latlngUpdated,
+              [styles.moved]: location !== null,
               [styles.shake]: this.state.promptUpdateMap,
             })}
           >
-            Move marker or map so that marker is pointing to {this.props.venue}
+            Click or tap the map to place the pin for {this.props.venue}
           </small>
+
+          <p className="sr-only" role="status">
+            {location !== null
+              ? 'Pin placed on the map. Drag the pin to fine-tune, or submit the form.'
+              : ''}
+          </p>
 
           {'geolocation' in navigator && (
             <button
@@ -342,7 +346,7 @@ export default class ImproveVenueForm extends React.PureComponent<Props, State> 
 
           <button
             className={classnames('btn btn-lg btn-primary', {
-              disabled: !this.state.latlngUpdated,
+              disabled: location === null,
             })}
             type="submit"
           >
