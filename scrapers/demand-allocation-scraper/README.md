@@ -30,7 +30,7 @@ Java, Chrome and the Python environment are host setup for the scheduled refresh
 
 ## Scheduled refresh
 
-The regular `nus-v2` job checks every round for the configured semester after it finishes refreshing the main NUS data. On that host, install Chrome and Java, expose `JAVA_HOME` to the job, and create the Python environment above at `.venv` in this package. A skipped or failed CourseReg refresh is logged separately.
+The regular `nus-v2` job checks every round for the configured semester after it finishes refreshing the main NUS data. On that host, install Chrome and Java, expose `JAVA_HOME` to the job, and create the Python environment above at `.venv` in this package. A skipped or failed CourseReg refresh is logged separately. The scheduled refresh runs only when the configured semester is 1 or 2, since CourseReg rounds follow regular-semester registration; special terms skip the download step.
 
 Every run creates a fresh Chrome profile under the system temporary directory and removes it along with the working PDFs and CSVs when the run ends. A successful round refresh replaces the saved PDF and CSV for each report type at fixed paths for that semester.
 
