@@ -71,3 +71,65 @@ func TestRetryScheduleWaitsAtMostTenSeconds(t *testing.T) {
 		t.Errorf("total backoff %v exceeds 10s", total)
 	}
 }
+
+func TestGetWithRetrySucceedsAfterDroppedConnection(t *testing.T) {
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if int(calls.Add(1)) == 1 {
+			// Drop the connection without writing a response, like a stalled transit link.
+			hj, ok := w.(http.Hijacker)
+			if !ok {
+				t.Error("test server does not support connection hijacking")
+				return
+			}
+			conn, _, err := hj.Hijack()
+			if err != nil {
+				t.Errorf("hijack: %v", err)
+				return
+			}
+			_ = conn.Close()
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("ok"))
+	}))
+	t.Cleanup(server.Close)
+
+	body, err := getWithRetry(server.URL, testDelay)
+	if err != nil {
+		t.Fatalf("expected success after a dropped connection, got %v", err)
+	}
+	if string(body) != "ok" {
+		t.Errorf("expected body %q, got %q", "ok", body)
+	}
+	if calls.Load() != 2 {
+		t.Errorf("expected 2 attempts, got %d", calls.Load())
+	}
+}
+
+func TestGetWithRetrySucceedsAfterIncompleteBody(t *testing.T) {
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if int(calls.Add(1)) == 1 {
+			// Advertise a 100-byte body but hang up after sending part of it.
+			w.Header().Set("Content-Length", "100")
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte("short"))
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("ok"))
+	}))
+	t.Cleanup(server.Close)
+
+	body, err := getWithRetry(server.URL, testDelay)
+	if err != nil {
+		t.Fatalf("expected success after an incomplete body, got %v", err)
+	}
+	if string(body) != "ok" {
+		t.Errorf("expected body %q, got %q", "ok", body)
+	}
+	if calls.Load() != 2 {
+		t.Errorf("expected 2 attempts, got %d", calls.Load())
+	}
+}
