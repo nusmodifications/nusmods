@@ -8,6 +8,9 @@ import {
   SemTimetableConfigV1,
 } from 'types/timetables';
 
+import { applyMiddleware, combineReducers, createStore } from 'redux';
+import thunk from 'redux-thunk';
+
 import lessons from '__mocks__/lessons-array.json';
 import { CS1010A, CS1010S, CS3216, CS4243 } from '__mocks__/modules';
 
@@ -20,7 +23,7 @@ import {
   HiddenModulesMap,
   ColorMapping,
 } from 'types/reducers';
-import { defaultTimetableState } from 'reducers/timetables';
+import timetablesReducer, { defaultTimetableState } from 'reducers/timetables';
 import { serializeLessonDetails } from 'utils/timetables';
 
 import * as actions from './timetables';
@@ -399,6 +402,108 @@ describe('fillTimetableBlanks', () => {
     const dispatch = jest.fn();
     action(dispatch, () => state);
     expect(dispatch).not.toThrow(TypeError);
+  });
+});
+
+describe('validateTimetable with modules missing from the module list', () => {
+  const semester: Semester = 1;
+  const action = actions.validateTimetable(semester);
+  const fullCS1010S: ModuleLessonConfig = {
+    Lecture: ['1'],
+    Recitation: ['2'],
+    Tutorial: ['3'],
+  };
+  const makeState = (timetable: SemTimetableConfig, moduleCodes: ModuleBank['moduleCodes']) => ({
+    timetables: {
+      ...initialState,
+      lessons: { [semester]: timetable },
+      colors: { [semester]: { CS1010S: 0, BLABLABLA: 1, DELETED2: 2 } },
+      hidden: { [semester]: ['BLABLABLA'] },
+      ta: { [semester]: [] },
+    } as TimetablesState,
+    moduleBank: { modules: { CS1010S }, moduleCodes } as Partial<ModuleBank>,
+  });
+
+  test('removes a module that is not in the module list and notifies the user', () => {
+    const state: any = makeState(
+      { CS1010S: fullCS1010S, BLABLABLA: { 'Sectional Teaching': ['17'], Tutorial: ['14'] } },
+      { CS1010S: CS1010S as any },
+    );
+    const dispatch = jest.fn();
+    action(dispatch, () => state);
+
+    expect(dispatch.mock.calls).toEqual([
+      [actions.removeModule(semester, 'BLABLABLA')],
+      [
+        {
+          type: OPEN_NOTIFICATION,
+          payload: {
+            message:
+              'BLABLABLA is no longer available and was removed from your Semester 1 timetable',
+          },
+        },
+      ],
+    ]);
+  });
+
+  test('removes every module that is not in the module list with a single notification', () => {
+    const state: any = makeState(
+      { BLABLABLA: { Tutorial: ['14'] }, CS1010S: fullCS1010S, DELETED2: { Lecture: ['1'] } },
+      { CS1010S: CS1010S as any },
+    );
+    const dispatch = jest.fn();
+    action(dispatch, () => state);
+
+    expect(dispatch.mock.calls).toEqual([
+      [actions.removeModule(semester, 'BLABLABLA')],
+      [actions.removeModule(semester, 'DELETED2')],
+      [
+        {
+          type: OPEN_NOTIFICATION,
+          payload: {
+            message:
+              'BLABLABLA, DELETED2 are no longer available and were removed from your Semester 1 timetable',
+          },
+        },
+      ],
+    ]);
+  });
+
+  test('does not remove anything when every module is in the module list', () => {
+    const state: any = makeState({ CS1010S: fullCS1010S }, { CS1010S: CS1010S as any });
+    const dispatch = jest.fn();
+    action(dispatch, () => state);
+
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  test('does not remove anything when the module list has not been loaded', () => {
+    const state: any = makeState({ CS1010S: fullCS1010S, BLABLABLA: { Tutorial: ['14'] } }, {});
+    const dispatch = jest.fn();
+    action(dispatch, () => state);
+
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  test('clears the removed module from the stored lessons, colors and hidden modules', () => {
+    const { moduleBank, timetables } = makeState(
+      { BLABLABLA: { Tutorial: ['14'] }, CS1010S: fullCS1010S, DELETED2: { Lecture: ['1'] } },
+      { CS1010S: CS1010S as any },
+    );
+    const store = createStore(
+      combineReducers({ timetables: timetablesReducer, moduleBank: () => moduleBank }),
+      { timetables },
+      applyMiddleware(thunk),
+    );
+    store.dispatch(action as any);
+
+    const { lessons, colors, hidden, ta } = store.getState().timetables;
+    expect({ lessons, colors, hidden, ta }).toEqual({
+      lessons: { [semester]: { CS1010S: fullCS1010S } },
+      colors: { [semester]: { CS1010S: 0 } },
+      hidden: { [semester]: [] },
+      ta: { [semester]: [] },
+    });
   });
 });
 
