@@ -78,7 +78,7 @@ async function latestProposal(issue) {
     try {
       proposal = JSON.parse(`{${codeBlock}}`);
       fromComment = index > 0;
-    } catch (e) {
+    } catch {
       console.error(`Cannot parse\n${codeBlock}\nas JSON`);
     }
   });
