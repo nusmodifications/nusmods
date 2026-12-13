@@ -110,7 +110,7 @@ The scoring function combines four penalty terms, so the best possible score is 
 
 1. Lunch break (600 per day with physical classes and no lunch break; days with only recorded lessons are not scored)
 2. Consecutive hours (100 per excess hour)
-3. Large gaps (100 per excess idle hour beyond 2 h, not counting lunch)
+3. Large gaps (100 per excess idle hour beyond 2h, not counting lunch)
 4. Walking distance (~10 per 250 m transition)
 
 ## API Reference
