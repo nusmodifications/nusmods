@@ -45,9 +45,12 @@ There are no workspace dependencies, so the check runs with just Node.
   enabled rules need a fix or a justified conversion.
 - `no-class-component` — class components, including wrapper bases like
   `SearchkitComponent`; prefer function components. Error boundaries, test
-  fixtures and Searchkit-wired components are allowlisted. The rule matches
-  syntactically, so an aliased base (`import { Component as C }`) is not
-  detectable without type information — an accepted residual gap.
+  fixtures and Searchkit-wired components are allowlisted. Residual gaps
+  (none present in the repo): aliased or variable bases (`import {
+Component as C }`, `const B = React.Component`) need type information to
+  resolve; parenthesized generic bases, computed bases and comments inside
+  the dotted name sit outside the grammar anchor. Closing them needs
+  type-aware linting — see roadmap.
 
 ## Fixing violations in batches
 
@@ -96,5 +99,6 @@ tooling:
   the category is dropped by decision.
 
 Also on the roadmap: `ast-grep test` fixtures per rule so the rules
-themselves are regression tested, and an independent reviewer worker for fix
-batches.
+themselves are regression tested, an independent reviewer worker for fix
+batches, and type-aware linting — the only way to close the aliased-base
+gap in `no-class-component`.
