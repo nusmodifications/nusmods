@@ -1,11 +1,11 @@
 # Quality loop
 
 Keeps the codebase from getting worse while the existing violations get
-fixed. Every suppression (`ts-ignore`, `eslint-disable`) and class component
-is either fixed, allowlisted with a reason, or tracked in
-`quality/baseline.json`. The CI check fails any PR that introduces new
-violations; existing ones are worked down in batches until each count
-reaches zero.
+fixed. Every suppression (`@ts-ignore`, `@ts-nocheck`, lint-disable
+directives) and class component is either fixed, allowlisted with a reason,
+or tracked in `quality/baseline.json`. The CI check fails any PR that
+introduces new violations; existing ones are worked down in batches until
+each count reaches zero.
 
 ## Layout
 
@@ -17,7 +17,7 @@ reaches zero.
 | `quality/baseline.json`         | Current violation counts; these only go down                                      |
 | `quality/scan.mjs`              | Runs the scan, compares against the baseline (`--check`), updates it (`--update`) |
 | `quality/FEEDBACK.md`           | Decisions and review notes; read before every batch                               |
-| `.github/workflows/quality.yml` | Runs the check on PRs and pushes to master                                        |
+| `.github/workflows/quality.yml` | Runs the check and a baseline-integrity step on PRs and pushes to master          |
 
 ## Commands
 
@@ -28,18 +28,28 @@ pnpm quality:check    # fails if anything grew since the baseline (runs in CI)
 pnpm quality:update   # record current counts as the new baseline (growth needs --force)
 ```
 
-The ast-grep CLI is pinned inside `quality/scan.mjs` (`@ast-grep/cli`); there
-are no workspace dependencies, so the check runs with just Node.
+The ast-grep CLI is pinned inside `quality/scan.mjs` (`@ast-grep/cli`,
+fetched via npx and deliberately kept out of the lockfile — the repo's
+`minimum-release-age` guard is pnpm-only and does not cover this path).
+There are no workspace dependencies, so the check runs with just Node.
 
 ## Current rules
 
-- `no-ts-ignore` — type-error suppressions. Fix the types, or use a justified
-  `ts-expect-error` (it fails once the error is gone).
-- `no-eslint-disable` — ESLint-era suppressions. oxlint still honours these
-  comments (verified 2026-12-12), so each is an active suppression: fix the
-  underlying issue, or keep it only as a justified `oxlint-disable`.
-- `no-class-component` — class components; prefer function components. Error
-  boundaries and test fixtures are allowlisted.
+- `no-ts-ignore` — type-error suppressions (`@ts-ignore`, `@ts-nocheck`).
+  Fix the types, or use a justified `ts-expect-error` (it fails once the
+  error is gone). Matches comment _text_, so a comment that merely discusses
+  a suppression counts too — reword it or allowlist with a reason.
+- `no-lint-disable` — lint suppressions in both directive spellings; oxlint
+  honours `eslint-disable*` and `oxlint-disable*`. Scrutinise each comment:
+  many name rules oxlint doesn't implement or the config doesn't enable —
+  those are inert relics, safe to delete once verified; only comments naming
+  enabled rules need a fix or a justified conversion. `FEEDBACK.md` has the
+  breakdown.
+- `no-class-component` — class components, including wrapper bases like
+  `SearchkitComponent`; prefer function components. Error boundaries, test
+  fixtures and Searchkit-wired components are allowlisted. The rule matches
+  syntactically, so an aliased base (`import { Component as C }`) is not
+  detectable without type information — an accepted residual gap.
 
 ## Fixing violations in batches
 
@@ -52,17 +62,21 @@ are no workspace dependencies, so the check runs with just Node.
      `pnpm check` green in the touched package, no new suppressions added.
    - _Evidence_ — the commands run and their results, captured in the PR.
 4. The PR fixes the violations, then runs `pnpm quality:update` and commits
-   the lowered baseline in the same PR.
+   the lowered baseline in the same PR. Rebase on master before running it;
+   if `baseline.json` conflicts, resolve by re-running `pnpm quality:update`
+   on the merged tree. CI's baseline-integrity step (regenerate and diff)
+   fails stale or hand-edited baselines.
 5. Repeat until a rule's count hits 0 or its remainder is allowlisted.
-6. Append decisions and review notes to `FEEDBACK.md`; repeated notes become
+6. Add decisions and review notes to `FEEDBACK.md`; repeated notes become
    new rules or allowlist entries.
 
 ## Changing the loop
 
-- **New rule** — add `quality/rules/<id>.yml`, run `pnpm quality` to size it,
-  then `pnpm quality:update` to baseline it. Keep rule messages actionable.
-- **New exception** — add an entry to `allowlist.json` with a reason, then
-  `pnpm quality:update`.
+- **New rule** — add `quality/rules/<id>.yml`, run `pnpm quality` to size
+  it, then `pnpm quality:update --force` to baseline it (a new rule's
+  findings are growth by definition — say so in the PR).
+- **New exception** — add an entry to `allowlist.json` with a reason (the
+  scanner rejects entries without one), then `pnpm quality:update`.
 - **Never grow the baseline** without `--force` and an explanation in the PR —
   the baseline diff is reviewed like code.
 
@@ -77,10 +91,13 @@ tooling:
   ts-ignores in `Omelette.tsx` and `react.tsx` sit behind `eslint-disable`
   comments targeting that exact rule, which a linter cannot see. The
   text-based scan counts all 13.
-- `no-eslint-disable` → no built-in lint rule exists yet (there is an
-  experimental community plugin); this rule stays until one does.
+- `no-lint-disable` → no built-in lint rule exists yet; the community plugin
+  `oxlint-plugin-directive-comments` (`no-use` rule) is the candidate when
+  it matures. The repo already enables `unicorn/no-abusive-eslint-disable`,
+  which bans rule-less blanket disables.
 - `no-class-component` → no lint rule exists; this stays a quality rule, or
   the category is dropped by decision.
 
-Also on the roadmap: `ast-grep test` fixtures per rule so the rules themselves
-are regression tested, and an independent reviewer worker for fix batches.
+Also on the roadmap: `ast-grep test` fixtures per rule so the rules
+themselves are regression tested, and an independent reviewer worker for fix
+batches.

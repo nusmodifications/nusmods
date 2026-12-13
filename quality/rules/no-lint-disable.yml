@@ -1,0 +1,11 @@
+# Quality-loop rule — see quality/README.md.
+id: no-lint-disable
+severity: warning
+message: >-
+  Lint-era suppression that oxlint still honours (both the eslint-* and the
+  oxlint-* directive forms). Scrutinise it: fix the underlying issue, or keep
+  a suppression only as a justified, narrowly-scoped directive.
+language: tsx
+rule:
+  kind: comment
+  regex: '(eslint|oxlint)-disable'

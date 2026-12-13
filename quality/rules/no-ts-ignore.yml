@@ -8,4 +8,4 @@ message: >-
 language: tsx
 rule:
   kind: comment
-  regex: '@ts-ignore'
+  regex: '@ts-(ignore|nocheck)'

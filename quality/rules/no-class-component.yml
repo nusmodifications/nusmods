@@ -6,16 +6,16 @@ message: >-
   allowlist it in quality/allowlist.json only if it must stay a class (e.g. an
   error boundary).
 language: tsx
-constraints:
-  BASE:
-    regex: '^(React\.)?(Pure)?Component(<.*>)?$'
+# Anchored on the heritage clause instead of a structural
+# `class $NAME extends $BASE { $$$BODY }` pattern: that pattern silently stops
+# matching when extra nodes sit between the class name and `extends` (type
+# params on the name), when a decorator or `abstract` modifier precedes the
+# class, or when the class is an expression. `extends_clause` exists only on
+# class heritage — interface `extends` lists are a different node — so the
+# kind anchor cannot pick those up. The trailing `\)?$` anchor rejects
+# lookalikes (ComponentRegistry, SearchkitComponentProps, MyComponent).
+# Residual gap (accepted): aliased bases (`import { Component as C }`) are
+# indistinguishable from a local class named C without type information.
 rule:
-  any:
-    - pattern: |
-        class $NAME extends $BASE {
-          $$$BODY
-        }
-    - pattern: |
-        class extends $BASE {
-          $$$BODY
-        }
+  kind: extends_clause
+  regex: '^extends\s+\(?\s*((React\s*\.\s*)?(Pure)?Component|SearchkitComponent)\s*(<.*>)?\s*\)?$'
