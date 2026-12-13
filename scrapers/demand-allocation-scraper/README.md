@@ -16,7 +16,7 @@ Install workspace dependencies from the repository root:
 pnpm install
 ```
 
-PDF conversion requires Java available through `JAVA_HOME` and a Python environment with the pinned dependencies:
+PDF conversion requires Python 3.10 or newer, Java available through `JAVA_HOME`, and a Python environment with the pinned dependencies:
 
 ```sh
 cd scrapers/demand-allocation-scraper
@@ -25,6 +25,8 @@ python3 -m venv .venv
 ```
 
 The scraper uses `.venv/bin/python` when present and falls back to `python3`. Automatic downloads also require an installed Google Chrome. Set `CHROME_EXECUTABLE_PATH` to use an alternate Chrome or Chromium executable.
+
+Java, Chrome and the Python environment are host setup for the scheduled refresh. When any of them is missing, only the CourseReg step is skipped or fails — run.sh logs it and the main NUS data refresh is unaffected.
 
 ## Scheduled refresh
 
