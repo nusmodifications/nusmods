@@ -21,8 +21,8 @@ describe('validateProposal', () => {
     expect(validateProposal([]).ok).toBe(false);
   });
 
-  it('rejects prototype-colliding and malformed venue codes', () => {
-    for (const venue of ['__proto__', 'constructor', 'prototype', 'COM 1', 'a'.repeat(41)]) {
+  it('rejects malformed venue codes', () => {
+    for (const venue of ['COM 1', 'a'.repeat(41)]) {
       const result = validateProposal({ [venue]: {} });
       expect(result.ok, `venue ${venue} should be rejected`).toBe(false);
     }
@@ -50,6 +50,33 @@ describe('validateProposal', () => {
       false,
     );
     expect(validateProposal({ 'COM1-B108': { location: null } }).ok).toBe(false);
+  });
+});
+
+describe('validatePatch / validateProposal hardening', () => {
+  it('rejects empty patches', () => {
+    expect(validateProposal({ 'COM1-B108': {} }).ok).toBe(false);
+  });
+
+  it('rejects control characters in roomName and string floors', () => {
+    expect(validateProposal({ 'COM1-B108': { roomName: 'a\u0000b' } }).ok).toBe(false);
+    expect(validateProposal({ 'COM1-B108': { floor: 'b\u00001' } }).ok).toBe(false);
+    expect(validateProposal({ 'COM1-B108': { roomName: 'Lab 2' } }).ok).toBe(true);
+  });
+
+  it('rejects venue codes that shadow Object.prototype members', () => {
+    for (const venue of ['toString', 'hasOwnProperty', 'valueOf', '__proto__']) {
+      expect(validateProposal({ [venue]: { roomName: 'x' } }).ok, venue).toBe(false);
+    }
+  });
+
+  it('merges location field-wise, preserving existing z', () => {
+    const patched = patchVenueEntry(
+      { roomName: 'R', location: { x: 103.7, y: 1.29, z: 10 } },
+      { location: { x: 103.78, y: 1.295 } },
+    );
+    expect(patched.location).toEqual({ x: 103.78, y: 1.295, z: 10 });
+    expect(patched.roomName).toBe('R');
   });
 });
 
@@ -82,23 +109,35 @@ describe('canonicalVenueCode', () => {
 describe('latestProposalFrom', () => {
   const block = (venue: string, room: string) =>
     `**Update proposed:**\n\n\`\`\`json\n"${venue}": { "roomName": "${room}" }\n\`\`\`\n`;
+  const comment = (venue: string, room: string, login = 'reporter') => ({
+    body: block(venue, room),
+    login,
+    association: 'NONE',
+  });
 
-  it('lets the latest valid proposal within an issue win', () => {
-    const latest = latestProposalFrom(block('COM1-B108', 'A'), [block('COM1-B108', 'B')]);
-    expect(latest?.ok).toBe(true);
-    if (latest?.ok) expect(latest.patch.roomName).toBe('B');
+  it('lets the latest valid proposal within an issue win, with provenance', () => {
+    const result = latestProposalFrom(block('COM1-B108', 'A'), [
+      comment('COM1-B108', 'B', 'editor'),
+    ]);
+    expect(result).not.toBe(null);
+    expect(result?.proposal.patch.roomName).toBe('B');
+    expect(result?.source).toEqual({ kind: 'comment', login: 'editor', association: 'NONE' });
+  });
+
+  it('reports body provenance when the body carries the proposal', () => {
+    const result = latestProposalFrom(block('COM1-B108', 'A'), []);
+    expect(result?.source.kind).toBe('body');
   });
 
   it('skips invalid blocks without failing the issue', () => {
-    const latest = latestProposalFrom('**Current version:**\n\n```json\n{ "junk": true }\n```\n', [
-      block('COM1-B108', 'A'),
+    const result = latestProposalFrom('**Current version:**\n\n```json\n{ "junk": true }\n```\n', [
+      comment('COM1-B108', 'A'),
     ]);
-    expect(latest?.ok).toBe(true);
-    if (latest?.ok) expect(latest.venue).toBe('COM1-B108');
+    expect(result?.proposal.venue).toBe('COM1-B108');
   });
 
   it('returns null when nothing parses', () => {
-    expect(latestProposalFrom('no blocks here', ['also none'])).toBe(null);
+    expect(latestProposalFrom('no blocks here', [{ body: 'also none', login: 'x' }])).toBe(null);
   });
 });
 

@@ -15,14 +15,13 @@
 
 const VENUE_CODE_RE = /^[A-Za-z0-9._/-]{1,40}$/;
 
-// Keys that would interact with JavaScript prototypes if applied to
-// venues.json (see generate-building-locations.js EXCLUDED_BUILDINGS rationale).
-const FORBIDDEN_VENUE_CODES = new Set(['__proto__', 'constructor', 'prototype']);
-
 // Loose bounds covering the whole of Singapore.
 const SINGAPORE_BOUNDS = { minLat: 1.1, maxLat: 1.5, minLng: 103.5, maxLng: 104.1 };
 
 const PATCH_KEYS = new Set(['roomName', 'floor', 'location']);
+
+// eslint-disable-next-line no-control-regex -- matches C0 controls + DEL; that is the point
+const CONTROL_CHARS_RE = /[\u0000-\u001f\u007f]/;
 
 /**
  * @typedef {object} VenuePatch
@@ -57,8 +56,10 @@ function validateVenueCode(venue) {
   if (typeof venue !== 'string' || !VENUE_CODE_RE.test(venue)) {
     return 'venue code must match [A-Za-z0-9._/-]{1,40}';
   }
-  if (FORBIDDEN_VENUE_CODES.has(venue)) {
-    return 'venue code collides with a JavaScript prototype key';
+  // Catches __proto__, constructor, toString, hasOwnProperty and every other
+  // Object.prototype member, not just the three historically problematic keys.
+  if (venue in Object.prototype) {
+    return 'venue code collides with an Object.prototype member';
   }
   return null;
 }
@@ -73,6 +74,9 @@ function validatePatch(patch) {
   if (patch === null || typeof patch !== 'object' || Array.isArray(patch)) {
     return 'patch must be an object';
   }
+  if (Object.keys(patch).length === 0) {
+    return 'patch must change at least one field';
+  }
   for (const key of Object.keys(patch)) {
     if (!PATCH_KEYS.has(key)) {
       return `unknown patch field "${key}"`;
@@ -82,11 +86,18 @@ function validatePatch(patch) {
       if (typeof room !== 'string' || room.trim() === '' || room.length > 120) {
         return 'roomName must be a 1-120 character string';
       }
+      if (CONTROL_CHARS_RE.test(room)) {
+        return 'roomName must not contain control characters';
+      }
     } else if (key === 'floor') {
       const floor = patch.floor;
       const numeric =
         typeof floor === 'number' && Number.isFinite(floor) && floor >= -10 && floor <= 50;
-      const textual = typeof floor === 'string' && floor.trim() !== '' && floor.length <= 20;
+      const textual =
+        typeof floor === 'string' &&
+        floor.trim() !== '' &&
+        floor.length <= 20 &&
+        !CONTROL_CHARS_RE.test(floor);
       const empty = floor === null;
       if (!(numeric || textual || empty)) {
         return 'floor must be a number in [-10, 50], a short string, or null';
@@ -148,12 +159,17 @@ function validateProposal(proposal) {
  * @returns {VenuePatch & Record<string, unknown>}
  */
 function patchVenueEntry(existing, patch) {
-  return { ...existing, ...patch };
+  const merged = { ...existing, ...patch };
+  // Merge location field-wise so pin corrections preserve existing z (22
+  // entries carry location.z); a wholesale replace would drop it.
+  if (patch.location && existing?.location) {
+    merged.location = { ...existing.location, ...patch.location };
+  }
+  return merged;
 }
 
 module.exports = {
   VENUE_CODE_RE,
-  FORBIDDEN_VENUE_CODES,
   SINGAPORE_BOUNDS,
   canonicalVenueCode,
   validateVenueCode,

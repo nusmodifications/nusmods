@@ -23,6 +23,10 @@ const ISSUES_URL = 'https://api.github.com/repos/nusmodifications/nusmods/issues
 const PER_PAGE = 100;
 const MAX_PAGES = 20;
 
+// Meta-issues carrying the "venue data" label that are tracking/quality issues,
+// not venue proposals — never parse corrections out of their comments.
+const SKIP_ISSUE_NUMBERS = new Set([4533, 4551]);
+
 /**
  * Returns the last code block from an issue body or comment.
  * @param {string} body
@@ -96,15 +100,22 @@ async function fetchAllPages(baseUrl) {
 /**
  * Collects the valid proposals from an issue body and its comments, in
  * chronological order; the latest valid one wins within a single issue.
- * Invalid blocks are logged and skipped, never merged.
+ * Invalid blocks are logged and skipped, never merged. Provenance (kind,
+ * author login, author association) is returned with the winning proposal so
+ * the maintainer summary shows who is being applied.
  * @param {string} issueBody
- * @param {string[]} commentBodies
- * @returns {{ ok: true, venue: string, patch: import('../src/utils/venue-patch.js').VenuePatch }|null}
+ * @param {{ body: string, login?: string, association?: string }[]} comments
+ * @returns {{ proposal: { venue: string, patch: import('../src/utils/venue-patch.js').VenuePatch }, source: { kind: string, login?: string, association?: string } }|null}
  */
-function latestProposalFrom(issueBody, commentBodies) {
+function latestProposalFrom(issueBody, comments) {
   let latest = null;
-  for (const text of [issueBody, ...commentBodies]) {
-    const codeBlock = getCodeBlock(text);
+  let latestSource = null;
+  const sources = [
+    { body: issueBody, kind: 'body' },
+    ...comments.map((comment) => ({ ...comment, kind: 'comment' })),
+  ];
+  for (const { body, kind, login, association } of sources) {
+    const codeBlock = getCodeBlock(body);
     if (!codeBlock) continue;
 
     let parsed;
@@ -121,8 +132,9 @@ function latestProposalFrom(issueBody, commentBodies) {
       continue;
     }
     latest = proposal;
+    latestSource = { kind, login, association };
   }
-  return latest;
+  return latest ? { proposal: latest, source: latestSource } : null;
 }
 
 /**
@@ -148,21 +160,25 @@ async function main() {
 
   const issues = (
     await fetchAllPages(`${ISSUES_URL}?labels=venue data&state=open&direction=asc`)
-  ).filter((issue) => !issue.pull_request);
+  ).filter((issue) => !issue.pull_request && !SKIP_ISSUE_NUMBERS.has(issue.number));
 
   // Group every venue's proposals across issues by canonical code.
   const byVenue = new Map();
   for (const issue of issues) {
     const comments = await fetchAllPages(`${ISSUES_URL}/${issue.number}/comments`);
-    const proposal = latestProposalFrom(
+    const result = latestProposalFrom(
       issue.body,
-      comments.map((comment) => comment.body),
+      comments.map((comment) => ({
+        body: comment.body,
+        login: comment.user?.login,
+        association: comment.author_association,
+      })),
     );
-    if (!proposal) continue;
+    if (!result) continue;
 
-    const canonical = canonicalVenueCode(proposal.venue, knownCodes);
+    const canonical = canonicalVenueCode(result.proposal.venue, knownCodes);
     const list = byVenue.get(canonical) ?? [];
-    list.push({ issue, proposal });
+    list.push({ issue, ...result });
     byVenue.set(canonical, list);
   }
 
@@ -180,7 +196,7 @@ async function main() {
     const issuesForCanonical = list.map((entry) => entry.issue.number);
 
     if (distinct.size !== 1) {
-      contested.push([canonical, issuesForCanonical, distinct.size]);
+      contested.push([canonical, issuesForCanonical, [...distinct.keys()]]);
       continue;
     }
 
@@ -190,21 +206,35 @@ async function main() {
     const targetKey = existingKey ?? venue;
 
     venues[targetKey] = patchVenueEntry(venues[targetKey], entries[0].proposal.patch);
-    applied.push([issuesForCanonical, targetKey]);
+    applied.push([
+      issuesForCanonical,
+      targetKey,
+      entries[0].source,
+      entries[0].proposal.patch,
+      existingKey === undefined,
+    ]);
   }
 
   if (applied.length) {
     console.log(
       applied
-        .map(([numbers, venue]) => `Closes ${numbers.map((n) => `#${n}`).join(' #')} - ${venue}`)
+        .map(([numbers, venue, source, patch, isNew]) => {
+          const who = source.login
+            ? ` (via ${source.kind} by @${source.login}, ${source.association ?? 'unknown'})`
+            : ` (via ${source.kind})`;
+          const flag = isNew ? ' ⚠ new venue code, not in venues.json' : '';
+          return `Closes ${numbers.map((n) => `#${n}`).join(' #')} - ${venue}${who}${flag}\n  patch: ${JSON.stringify(patch)}`;
+        })
         .join('\n'),
     );
   }
-  for (const [canonical, numbers, count] of contested) {
+  for (const [canonical, numbers, patches] of contested) {
     console.error(
-      `⚠ ${count} competing proposals for ${canonical} (issues ${numbers
+      `⚠ ${patches.length} competing proposals for ${canonical} (issues ${numbers
         .map((n) => `#${n}`)
-        .join(', ')}) — not applied; maintainer to select`,
+        .join(', ')}) — not applied; maintainer to select:\n${patches
+        .map((patch) => `  ${patch}`)
+        .join('\n')}`,
     );
   }
   const dupGroups = caseVariantDuplicateGroups(venues);
