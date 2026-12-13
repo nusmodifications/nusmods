@@ -1,0 +1,129 @@
+import { describe, expect, it } from 'vitest';
+
+import {
+  PROPOSAL_MARKER,
+  buildBodyIndex,
+  computePatchedVenues,
+  groupProposals,
+  parseProposalComment,
+} from './venue-batch';
+
+const proposalComment = (venue: string, patch: object, login = 'reporter') => ({
+  body: `${PROPOSAL_MARKER}\n\n\`\`\`json\n${JSON.stringify({ [venue]: patch })}\n\`\`\`\n`,
+  user: { login },
+  author_association: 'NONE',
+});
+
+describe('parseProposalComment', () => {
+  it('parses a marked proposal with provenance', () => {
+    const parsed = parseProposalComment(proposalComment('COM1-B108', { floor: 3 }, 'alice'));
+    expect(parsed?.venue).toBe('COM1-B108');
+    expect(parsed?.patch).toEqual({ floor: 3 });
+    expect(parsed?.source).toEqual({ login: 'alice', association: 'NONE' });
+  });
+
+  it('ignores unmarked, unparseable or invalid comments', () => {
+    expect(parseProposalComment({ body: 'just chat', user: { login: 'x' } })).toBeNull();
+    expect(
+      parseProposalComment({ body: `${PROPOSAL_MARKER}\nno block`, user: { login: 'x' } }),
+    ).toBeNull();
+    expect(
+      parseProposalComment({
+        body: `${PROPOSAL_MARKER}\n\`\`\`json\nnot json\n\`\`\`\n`,
+        user: { login: 'x' },
+      }),
+    ).toBeNull();
+    expect(
+      parseProposalComment({
+        body: `${PROPOSAL_MARKER}\n\`\`\`json\n{"toString": {"floor": 1}}\n\`\`\`\n`,
+        user: { login: 'x' },
+      }),
+    ).toBeNull();
+    expect(parseProposalComment(undefined)).toBeNull();
+  });
+});
+
+describe('groupProposals', () => {
+  const known = ['COM1-B108', 'E3-01'];
+
+  it('applies a venue with a single distinct proposal, case-insensitively', () => {
+    const { applied, contested } = groupProposals(
+      [
+        { venue: 'COM1-B108', patch: { floor: 3 }, source: { login: 'a' } },
+        { venue: 'com1-b108', patch: { floor: 3 }, source: { login: 'b' } },
+      ],
+      known,
+    );
+    expect(applied.get('COM1-B108')?.sources).toHaveLength(2);
+    expect(contested.size).toBe(0);
+  });
+
+  it('contests a venue with distinct patches', () => {
+    const { applied, contested } = groupProposals(
+      [
+        { venue: 'COM1-B108', patch: { floor: 3 }, source: { login: 'a' } },
+        { venue: 'COM1-B108', patch: { floor: 4 }, source: { login: 'b' } },
+      ],
+      known,
+    );
+    expect(applied.size).toBe(0);
+    expect(contested.get('COM1-B108')).toHaveLength(2);
+  });
+});
+
+describe('computePatchedVenues', () => {
+  it('merges field-wise and preserves unknown keys', () => {
+    const venues = {
+      'COM1-B108': {
+        roomName: 'R',
+        floor: 1,
+        nusRoomCode: 'X',
+        location: { x: 103.7, y: 1.29, z: 5 },
+      },
+    };
+    const { venues: next, newKeys } = computePatchedVenues(
+      new Map([['COM1-B108', { venue: 'COM1-B108', patch: { floor: 2 } }]]),
+      venues,
+    );
+    expect(next['COM1-B108']).toEqual({
+      roomName: 'R',
+      floor: 2,
+      nusRoomCode: 'X',
+      location: { x: 103.7, y: 1.29, z: 5 },
+    });
+    expect(newKeys).toEqual([]);
+  });
+
+  it('appends new venues under the proposed code', () => {
+    const { venues: next, newKeys } = computePatchedVenues(
+      new Map([['NEW-1', { venue: 'NEW-1', patch: { roomName: 'N' } }]]),
+      {},
+    );
+    expect(next['NEW-1']).toEqual({ roomName: 'N' });
+    expect(newKeys).toEqual(['NEW-1']);
+  });
+});
+
+describe('buildBodyIndex', () => {
+  it('renders provenance, contested sections and QC notes', () => {
+    const grouped = groupProposals(
+      [
+        {
+          venue: 'COM1-B108',
+          patch: { floor: 3, location: { x: 103.774, y: 1.2948 } },
+          source: { login: 'alice', association: 'MEMBER' },
+        },
+        { venue: 'E3-01', patch: { roomName: 'A' }, source: { login: 'bob' } },
+        { venue: 'E3-01', patch: { roomName: 'B' }, source: { login: 'carol' } },
+      ],
+      ['COM1-B108', 'E3-01'],
+    );
+    const index = buildBodyIndex(grouped, {}, () => '**Quality check:** ⚠️ far');
+    expect(index).toContain('### COM1-B108');
+    expect(index).toContain('@alice (MEMBER)');
+    expect(index).toContain('Quality check');
+    expect(index).toContain('### E3-01 — CONTESTED (not applied)');
+    expect(index).toContain('@bob');
+    expect(index).toContain('@carol');
+  });
+});

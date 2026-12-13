@@ -1,20 +1,24 @@
-import { haversineMeters } from './geo';
-import { getBuildingLocation, getBuildingPrefix } from './venueCode';
+const { haversineMeters } = require('./geo.js');
+const { getBuildingLocation, getBuildingPrefix } = require('./venueCode.js');
 
 // A pin further than this from the building centroid is suspicious enough to
 // flag for maintainers; a pin within this distance is confirmed as plausible.
 const QC_WARN_DISTANCE_M = 250;
 const QC_CONFIRM_DISTANCE_M = 150;
 
-const osmLink = (latitude: number, longitude: number) =>
+const osmLink = (latitude, longitude) =>
   `https://www.openstreetmap.org/?mlat=${latitude}&mlon=${longitude}#map=19/${latitude}/${longitude}`;
 
 /**
  * Returns a quality-control note comparing a proposed pin against the
  * centroid of the venue's building (see #4551), or null when the building is
  * unknown or the pin is neither suspiciously far nor plausibly close.
+ * @param {string} venue
+ * @param {number} latitude
+ * @param {number} longitude
+ * @returns {string|null}
  */
-export function buildQcNote(venue: string, latitude: number, longitude: number): string | null {
+function buildQcNote(venue, latitude, longitude) {
   const building = getBuildingLocation(venue);
   const prefix = getBuildingPrefix(venue);
   if (!building || prefix === null) {
@@ -38,3 +42,5 @@ export function buildQcNote(venue: string, latitude: number, longitude: number):
 
   return null;
 }
+
+module.exports = { buildQcNote };
