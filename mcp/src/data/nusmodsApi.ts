@@ -1,3 +1,5 @@
+import { subtractAcadYear } from 'nusmods-academic-calendar';
+
 import config, { toUrlAcadYear } from '../config.js';
 import type { Module } from '../types/modules.js';
 import { getCached } from './cache.js';
@@ -12,7 +14,13 @@ export class ModuleNotFoundError extends Error {
     public readonly moduleCode: string,
     public readonly acadYear: string,
   ) {
-    super(`No module "${moduleCode}" found for academic year ${acadYear}.`);
+    // During the semester rollover the previous academic year's data is still
+    // served, so a module missing from the current year may exist there.
+    const previousAcadYear = subtractAcadYear(acadYear);
+    super(
+      `No module "${moduleCode}" found for academic year ${acadYear}. ` +
+        `If it was offered last year, try academic year ${previousAcadYear}.`,
+    );
     this.name = 'ModuleNotFoundError';
   }
 }

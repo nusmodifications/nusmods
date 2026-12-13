@@ -41,6 +41,9 @@ describe('fetchModule', () => {
     stubFetch({ ok: false, status: 404, statusText: 'Not Found' });
 
     await expect(fetchModule('BOGUS404', '2024/2025')).rejects.toBeInstanceOf(ModuleNotFoundError);
+    await expect(fetchModule('BOGUS404', '2024/2025')).rejects.toThrow(
+      /No module "BOGUS404" found for academic year 2024\/2025.*try academic year 2023\/2024/,
+    );
   });
 
   it('throws a generic error on other non-ok responses', async () => {
