@@ -1,4 +1,4 @@
-import * as React from 'react';
+import React from 'react';
 
 import { Map } from 'react-feather';
 import { Venue, VenueLocationMap } from 'types/venues';

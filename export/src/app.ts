@@ -3,12 +3,13 @@ import Koa from 'koa';
 import Router from 'koa-router';
 import serve from 'koa-static';
 import views from 'koa-views';
-import * as Sentry from '@sentry/node';
+import { captureException } from '@sentry/node';
 
 import _ from 'lodash';
 
-import * as render from './render';
-import * as data from './data';
+import { image, openPage, pdf } from './render';
+import type { ViewportOptions } from './render';
+import { parseExportData } from './data';
 import config from './config';
 import type { State } from './types';
 
@@ -22,7 +23,7 @@ router
     const { height, width } = ctx.query;
 
     // Validate options
-    let options: render.ViewportOptions = {
+    let options: ViewportOptions = {
       pixelRatio: _.clamp(Number(ctx.query.pixelRatio) || 1, 1, 3),
     };
 
@@ -41,13 +42,13 @@ router
       };
     }
 
-    ctx.body = await render.image(page, data, options);
+    ctx.body = await image(page, data, options);
     ctx.attachment('My Timetable.png');
   })
   .get('/api/export/pdf', async (ctx) => {
     const { data, page } = ctx.state;
 
-    ctx.body = await render.pdf(page, data);
+    ctx.body = await pdf(page, data);
     ctx.attachment('My Timetable.pdf');
   })
   .get('/debug', async (ctx) => {
@@ -64,7 +65,7 @@ const errorHandler: Koa.Middleware<State> = async (ctx, next) => {
       ctx.status = 404;
     }
   } catch (error) {
-    const eventId = Sentry.captureException(error.original || error);
+    const eventId = captureException(error.original || error);
 
     console.error(error);
 
@@ -91,8 +92,8 @@ app
   )
   .use(serve(path.join(__dirname, '..', '..', 'public')))
   .use(errorHandler)
-  .use(data.parseExportData)
-  .use(render.openPage)
+  .use(parseExportData)
+  .use(openPage)
   .use(router.routes())
   .use(router.allowedMethods());
 

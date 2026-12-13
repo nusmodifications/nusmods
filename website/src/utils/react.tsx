@@ -1,4 +1,4 @@
-import * as React from 'react';
+import React from 'react';
 import { escapeRegExp, castArray } from 'lodash-es';
 
 // Define some useful Unicode characters as constants

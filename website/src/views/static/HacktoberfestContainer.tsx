@@ -1,4 +1,4 @@
-import * as React from 'react';
+import React from 'react';
 import { Heart } from 'react-feather';
 import StaticPage from 'views/static/StaticPage';
 import styles from 'views/static/HacktoberfestContainer.scss';

@@ -3,7 +3,7 @@
  * for compatibility with new API
  */
 
-import * as Sentry from '@sentry/node';
+import { Severity, captureException, captureMessage, withScope } from '@sentry/node';
 import type { WriteFn } from 'bunyan';
 import { mapValues, pick } from 'lodash';
 
@@ -26,20 +26,20 @@ type BunyanRecord = {
  * @param  {Object} record Bunyan log record
  * @return {String}        Sentry level
  */
-function getSentryLevel(record: BunyanRecord): Sentry.Severity {
+function getSentryLevel(record: BunyanRecord): Severity {
   const { level } = record;
 
   if (level >= 60) {
-    return Sentry.Severity.Critical;
+    return Severity.Critical;
   }
   if (level >= 50) {
-    return Sentry.Severity.Error;
+    return Severity.Error;
   }
   if (level === 40) {
-    return Sentry.Severity.Warning;
+    return Severity.Warning;
   }
 
-  return Sentry.Severity.Info;
+  return Severity.Info;
 }
 
 /**
@@ -81,15 +81,15 @@ export default function getSentryStream(config: StreamConfig = {}): WriteFn {
   return {
     write(obj: object) {
       const record = obj as BunyanRecord;
-      Sentry.withScope((scope) => {
+      withScope((scope) => {
         scope.setLevel(getSentryLevel(record));
         scope.setTags(mapValues(pick(record, tagProps), String));
         scope.setExtras(mapValues(pick(record, extraProps), (v) => v ?? null));
         if (record.err) {
           scope.setExtra('msg', record.msg);
-          Sentry.captureException(deserializeError(record.err));
+          captureException(deserializeError(record.err));
         } else {
-          Sentry.captureMessage(record.msg);
+          captureMessage(record.msg);
         }
       });
       return true;

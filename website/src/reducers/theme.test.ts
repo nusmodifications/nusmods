@@ -1,6 +1,6 @@
 import { ThemeState, VERTICAL } from 'types/reducers';
 
-import * as actions from 'actions/theme';
+import { cycleTheme, selectTheme, toggleTimetableOrientation } from 'actions/theme';
 import reducer, { defaultThemeState, themeIds } from 'reducers/theme';
 
 const themeInitialState: ThemeState = defaultThemeState;
@@ -15,35 +15,35 @@ const themeWithVerticalOrientation: ThemeState = {
 
 describe('theme', () => {
   test('can select theme', () => {
-    const action = actions.selectTheme(googleTheme);
+    const action = selectTheme(googleTheme);
     const nextState: ThemeState = reducer(themeInitialState, action);
     expect(nextState).toEqual(themeWithEighties);
   });
 
   describe('can cycle theme', () => {
     test('can cycle forwards and backwards', () => {
-      const cycleForwardAction = actions.cycleTheme(1);
+      const cycleForwardAction = cycleTheme(1);
       const nextState: ThemeState = reducer(themeInitialState, cycleForwardAction);
       expect(themeIds.indexOf(nextState.id)).toEqual(themeIds.indexOf(themeInitialState.id) + 1);
 
-      const cycleBackwardAction = actions.cycleTheme(-1);
+      const cycleBackwardAction = cycleTheme(-1);
       const nextState2: ThemeState = reducer(nextState, cycleBackwardAction);
       expect(nextState2).toEqual(themeInitialState);
     });
 
     test('cycle wrapping behavior', () => {
-      const cycleForwardAction = actions.cycleTheme(1);
+      const cycleForwardAction = cycleTheme(1);
       const nextState: ThemeState = reducer(themeWithLastTheme, cycleForwardAction);
       expect(nextState).toEqual(themeWithFirstTheme);
 
-      const cycleBackwardAction = actions.cycleTheme(-1);
+      const cycleBackwardAction = cycleTheme(-1);
       const nextState2: ThemeState = reducer(themeWithFirstTheme, cycleBackwardAction);
       expect(nextState2).toEqual(themeWithLastTheme);
     });
   });
 
   test('toggle timetable orientation', () => {
-    const action = actions.toggleTimetableOrientation();
+    const action = toggleTimetableOrientation();
     const nextState: ThemeState = reducer(themeInitialState, action);
     expect(nextState).toEqual(themeWithVerticalOrientation);
 

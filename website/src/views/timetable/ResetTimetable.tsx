@@ -1,4 +1,4 @@
-import * as React from 'react';
+import React from 'react';
 import { XSquare } from 'react-feather';
 
 import Modal from 'views/components/Modal';

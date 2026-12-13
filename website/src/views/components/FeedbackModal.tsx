@@ -1,4 +1,4 @@
-import * as React from 'react';
+import React from 'react';
 import { connect } from 'react-redux';
 import { Heart, GitHub, Mail, Send } from 'react-feather';
 

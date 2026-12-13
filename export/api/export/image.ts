@@ -2,12 +2,13 @@ import _ from 'lodash';
 
 import { validateExportData } from '../../src/data';
 import { makeExportHandler } from '../../src/handler';
-import * as render from '../../src/render-serverless';
+import { image } from '../../src/render-serverless';
+import type { ViewportOptions } from '../../src/render-serverless';
 import type { ExportData } from '../../src/types';
 
 type Data = {
   exportData: ExportData;
-  options: render.ViewportOptions;
+  options: ViewportOptions;
 };
 
 const handler = makeExportHandler<Data>(
@@ -15,7 +16,7 @@ const handler = makeExportHandler<Data>(
     const exportData = JSON.parse(request.query.data as never);
     validateExportData(exportData);
 
-    let options: render.ViewportOptions = {
+    let options: ViewportOptions = {
       pixelRatio: _.clamp(Number(request.query.pixelRatio) || 1, 1, 3),
     };
     const height = Number(request.query.height);
@@ -37,7 +38,7 @@ const handler = makeExportHandler<Data>(
     };
   },
   async (response, page, { exportData, options }) => {
-    const body = await render.image(page, exportData, options);
+    const body = await image(page, exportData, options);
     response.setHeader('Content-Disposition', 'attachment; filename="My Timetable.png"');
     response.setHeader('Content-Type', 'image/png');
     response.status(200).send(body);

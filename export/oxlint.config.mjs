@@ -16,7 +16,8 @@ config.rules = Object.fromEntries(
 export default defineConfig({
   extends: [config],
   rules: {
-    'import-x/no-namespace': 'off',
+    // Repo-wide standard: namespace (`import * as`) imports are banned
+    'import-x/no-namespace': 'error',
     'no-console': 'off',
     'unicorn/prefer-top-level-await': 'off',
   },

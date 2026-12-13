@@ -1,4 +1,4 @@
-import * as React from 'react';
+import React from 'react';
 import { flattenDeep, noop, values } from 'lodash-es';
 import classnames from 'classnames';
 

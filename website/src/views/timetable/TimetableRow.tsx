@@ -1,4 +1,4 @@
-import * as React from 'react';
+import React from 'react';
 
 import { HoverLesson, ColoredLesson, InteractableLesson } from 'types/timetables';
 import { OnHoverCell, OnModifyCell } from 'types/views';

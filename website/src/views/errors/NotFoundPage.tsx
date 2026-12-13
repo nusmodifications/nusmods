@@ -1,14 +1,14 @@
-import * as React from 'react';
+import React from 'react';
 import { Link } from 'react-router-dom';
-import * as Sentry from '@sentry/browser';
+import { captureMessage, showReportDialog, withScope } from '@sentry/browser';
 
 import RandomKawaii from 'views/components/RandomKawaii';
 import Title from 'views/components/Title';
 import styles from './ErrorPage.scss';
 
 const NotFoundPage: React.FC = () => {
-  Sentry.withScope(() => {
-    Sentry.captureMessage('404 - Page Not Found');
+  withScope(() => {
+    captureMessage('404 - Page Not Found');
   });
 
   return (
@@ -28,7 +28,7 @@ const NotFoundPage: React.FC = () => {
         <button
           type="button"
           className="btn btn-outline-primary"
-          onClick={() => Sentry.showReportDialog()}
+          onClick={() => showReportDialog()}
         >
           Something should be here
         </button>
