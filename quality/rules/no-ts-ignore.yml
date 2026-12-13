@@ -1,4 +1,3 @@
-# Quality-loop rule — see quality/README.md.
 id: no-ts-ignore
 severity: warning
 message: >-

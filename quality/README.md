@@ -16,7 +16,6 @@ each count reaches zero.
 | `quality/allowlist.json`        | Deliberate exceptions, each with a reason                                         |
 | `quality/baseline.json`         | Current violation counts; these only go down                                      |
 | `quality/scan.mjs`              | Runs the scan, compares against the baseline (`--check`), updates it (`--update`) |
-| `quality/FEEDBACK.md`           | Decisions and review notes; read before every batch                               |
 | `.github/workflows/quality.yml` | Runs the check and a baseline-integrity step on PRs and pushes to master          |
 
 ## Commands
@@ -43,8 +42,7 @@ There are no workspace dependencies, so the check runs with just Node.
   honours `eslint-disable*` and `oxlint-disable*`. Scrutinise each comment:
   many name rules oxlint doesn't implement or the config doesn't enable —
   those are inert relics, safe to delete once verified; only comments naming
-  enabled rules need a fix or a justified conversion. `FEEDBACK.md` has the
-  breakdown.
+  enabled rules need a fix or a justified conversion.
 - `no-class-component` — class components, including wrapper bases like
   `SearchkitComponent`; prefer function components. Error boundaries, test
   fixtures and Searchkit-wired components are allowlisted. The rule matches
@@ -67,8 +65,7 @@ There are no workspace dependencies, so the check runs with just Node.
    on the merged tree. CI's baseline-integrity step (regenerate and diff)
    fails stale or hand-edited baselines.
 5. Repeat until a rule's count hits 0 or its remainder is allowlisted.
-6. Add decisions and review notes to `FEEDBACK.md`; repeated notes become
-   new rules or allowlist entries.
+6. Repeated review notes become new rules or allowlist entries.
 
 ## Changing the loop
 

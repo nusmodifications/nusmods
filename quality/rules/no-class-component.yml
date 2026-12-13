@@ -1,4 +1,3 @@
-# Quality-loop rule — see quality/README.md.
 id: no-class-component
 severity: warning
 message: >-
@@ -6,18 +5,9 @@ message: >-
   allowlist it in quality/allowlist.json only if it must stay a class (e.g. an
   error boundary).
 language: tsx
-# Anchored on the heritage clause instead of a structural
-# `class $NAME extends $BASE { $$$BODY }` pattern: that pattern silently stops
-# matching when extra nodes sit between the class name and `extends` (type
-# params on the name), when a decorator or `abstract` modifier precedes the
-# class, or when the class is an expression. `extends_clause` exists only on
-# class heritage — interface `extends` lists are a different node — so the
-# kind anchor cannot pick those up. The trailing `\)?$` anchor rejects
-# lookalikes (ComponentRegistry, SearchkitComponentProps, MyComponent).
-# Type arguments may span lines, so that group uses `[\s\S]` — a plain `.`
-# excludes newlines and let multi-line type arguments slip through.
-# Residual gap (accepted): aliased bases (`import { Component as C }`) are
-# indistinguishable from a local class named C without type information.
+# Kind-based so type params on the class name, decorators, `abstract` and
+# class expressions still match; `extends_clause` is class-only, so interface
+# extends lists are excluded. `[\s\S]` lets type arguments span lines.
 rule:
   kind: extends_clause
   regex: '^extends\s+\(?\s*((React\s*\.\s*)?(Pure)?Component|SearchkitComponent)\s*(<[\s\S]*>)?\s*\)?$'
