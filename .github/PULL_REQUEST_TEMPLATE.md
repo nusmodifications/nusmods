@@ -35,5 +35,5 @@ This section is optional, it's for stuff like:
 - Letting us know that you're new to this (so we know how much to help out)
 - Random gifs and emojis
 
-No need to list test counts or lint/format passes — CI covers those.
+No need to list test counts or lint/format passes.
 -->
