@@ -20,8 +20,7 @@ import styles from './ImproveVenueForm.scss';
 
 /**
  * Calls `onLocationSelected` when the map is clicked on. Pan gestures do not
- * place a pin: the form deliberately starts without one, so that corrections
- * are placed explicitly and can't anchor to a wrong default (see #4551).
+ * place a pin.
  *
  * This component exists as passing `eventHandlers` to `MapContainer` has no
  * effect. See: https://github.com/PaulLeCam/react-leaflet/issues/779
@@ -97,10 +96,6 @@ export default class ImproveVenueForm extends React.PureComponent<Props, State> 
     }
 
     this.state = {
-      // The map opens centered on the venue's existing location when there is
-      // one, but deliberately without a pin: the user has to place one
-      // explicitly, so corrections can't anchor to a wrong default (see
-      // #4551).
       center: existingLocation?.location
         ? [existingLocation.location.y, existingLocation.location.x]
         : wellKnownLocations['Central Library'],
@@ -119,7 +114,6 @@ export default class ImproveVenueForm extends React.PureComponent<Props, State> 
 
     const { location } = this.state;
 
-    // Don't allow the user to submit without placing a pin on the map
     if (!location) {
       // Shake the prompt a little to prompt the user to place the pin
       this.setState({ promptUpdateMap: true });
@@ -318,8 +312,6 @@ export default class ImproveVenueForm extends React.PureComponent<Props, State> 
             Click or tap the map to place the pin for {this.props.venue}
           </small>
 
-          {/* Screen reader announcement for the pin placement, which is otherwise
-              only signalled by the map interaction and the fading instructions. */}
           <p className="sr-only" role="status">
             {location !== null
               ? 'Pin placed on the map. Drag the pin to fine-tune, or submit the form.'
