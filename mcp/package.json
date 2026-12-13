@@ -9,8 +9,8 @@
   "main": "build/src/dev.js",
   "scripts": {
     "build": "tsc",
-    "dev": "tsx watch src/dev.ts",
-    "start": "node build/src/dev.js",
+    "dev": "tsx watch --env-file-if-exists=.env src/dev.ts",
+    "start": "node --env-file-if-exists=.env build/src/dev.js",
     "lint": "oxlint -c oxlint.config.mjs src api",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
@@ -19,6 +19,7 @@
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.29.0",
+    "nusmods-academic-calendar": "workspace:*",
     "zod": "^3.25.76"
   },
   "devDependencies": {
