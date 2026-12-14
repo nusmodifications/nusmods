@@ -1,10 +1,10 @@
 // Vercel compiles API functions as CommonJS (see api/tsconfig.json), so their
 // runtime dependencies must be loadable with require().
-import * as fs from 'fs';
-import * as path from 'path';
-import * as validator from '@authenio/samlify-node-xmllint';
+import { readFileSync } from 'fs';
+import { join } from 'path';
+import { validate } from '@authenio/samlify-node-xmllint';
 import { mapValues } from 'lodash';
-import * as samlify from 'samlify';
+import { IdentityProvider, ServiceProvider, setSchemaValidator } from 'samlify';
 import type { ESamlHttpRequest } from 'samlify/types/src/entity';
 import type { Handler, Request } from './handler';
 
@@ -31,7 +31,7 @@ const samlRespAttributes: { [key in keyof User]: string } = {
   email: 'http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress',
 };
 
-samlify.setSchemaValidator(validator);
+setSchemaValidator({ validate });
 
 let SP_FILE_PATH;
 let FEDERATION_METADATA_FILE_PATH;
@@ -43,13 +43,13 @@ if (process.env.VERCEL_ENV === 'production') {
   FEDERATION_METADATA_FILE_PATH = './FederationMetadata-cpex-staging.xml';
 }
 
-const idp = samlify.IdentityProvider({
-  metadata: fs.readFileSync(path.join(__dirname, FEDERATION_METADATA_FILE_PATH)),
+const idp = IdentityProvider({
+  metadata: readFileSync(join(__dirname, FEDERATION_METADATA_FILE_PATH)),
   isAssertionEncrypted: true,
 });
 
-const sp = samlify.ServiceProvider({
-  metadata: fs.readFileSync(path.join(__dirname, SP_FILE_PATH)),
+const sp = ServiceProvider({
+  metadata: readFileSync(join(__dirname, SP_FILE_PATH)),
   encPrivateKey: process.env.NUS_EXCHANGE_SP_PRIVATE_KEY?.replace(/\\n/g, '\n'),
 });
 

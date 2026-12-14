@@ -1,5 +1,6 @@
-import * as React from 'react';
-import * as Sentry from '@sentry/browser';
+import React from 'react';
+// Aliased: the component has a `showReportDialog` prop that would shadow the import
+import { showReportDialog as showSentryReportDialog } from '@sentry/browser';
 import classnames from 'classnames';
 
 import RandomKawaii from 'views/components/RandomKawaii';
@@ -40,7 +41,7 @@ const ErrorPage: React.FC<Props> = ({ error, showReportDialog, showRefresh = tru
             <button
               type="button"
               className={classnames('btn btn-link', styles.link)}
-              onClick={() => Sentry.showReportDialog()}
+              onClick={() => showSentryReportDialog()}
             >
               tell us more about what happened
             </button>{' '}

@@ -2,7 +2,7 @@ import { PureComponent } from 'react';
 import { Link } from 'react-router-dom';
 import { connect } from 'react-redux';
 import classnames from 'classnames';
-import * as Sentry from '@sentry/browser';
+import { captureMessage, showReportDialog, withScope } from '@sentry/browser';
 
 import { ModuleCode } from 'types/modules';
 import RandomKawaii from 'views/components/RandomKawaii';
@@ -28,8 +28,8 @@ type Props = OwnProps & {
 
 export class ModuleNotFoundPageComponent extends PureComponent<Props> {
   override componentDidMount() {
-    Sentry.withScope(() => {
-      Sentry.captureMessage('404 - Module Not Found');
+    withScope(() => {
+      captureMessage('404 - Module Not Found');
     });
 
     // If we think this is a module, try checking for archived modules
@@ -99,7 +99,7 @@ export class ModuleNotFoundPageComponent extends PureComponent<Props> {
               <button
                 type="button"
                 className="btn btn-outline-primary"
-                onClick={() => Sentry.showReportDialog()}
+                onClick={() => showReportDialog()}
               >
                 {moduleCode} should be here
               </button>

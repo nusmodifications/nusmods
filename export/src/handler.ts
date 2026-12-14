@@ -1,8 +1,8 @@
-import * as Sentry from '@sentry/node';
+import { captureException, init } from '@sentry/node';
 import type { VercelApiHandler, VercelRequest, VercelResponse } from '@vercel/node';
 import type { Browser, Page } from 'puppeteer-core';
 
-import * as render from './render-serverless';
+import { open } from './render-serverless';
 import config from './config';
 import { render422, render500 } from './views';
 import { HttpError } from './HttpError';
@@ -23,7 +23,7 @@ function setUpSentry() {
   }
 
   if (config.sentryDsn) {
-    Sentry.init({
+    init({
       dsn: config.sentryDsn,
     });
   } else {
@@ -59,7 +59,7 @@ export function makeExportHandler<T>(
       let browser: Browser;
       let page: Page;
       try {
-        ({ browser, page } = await render.open(url));
+        ({ browser, page } = await open(url));
       } catch (error) {
         if (error.message.includes('ERR_CONNECTION_REFUSED')) {
           throw new HttpError(
@@ -78,7 +78,7 @@ export function makeExportHandler<T>(
         await browser.close();
       }
     } catch (error) {
-      const eventId = Sentry.captureException(error.original || error);
+      const eventId = captureException(error.original || error);
 
       console.error(error);
 

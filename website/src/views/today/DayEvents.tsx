@@ -1,4 +1,4 @@
-import * as React from 'react';
+import React from 'react';
 import { AcadWeekInfo } from 'nusmoderator';
 import { isSameDay } from 'date-fns';
 import classnames from 'classnames';

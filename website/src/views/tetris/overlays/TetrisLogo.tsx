@@ -1,4 +1,4 @@
-import * as React from 'react';
+import React from 'react';
 import { chunk } from 'lodash-es';
 
 import useCurrentTime from 'views/hooks/useCurrentTime';

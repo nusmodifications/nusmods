@@ -1,4 +1,4 @@
-import * as React from 'react';
+import React from 'react';
 
 import ContributorList from 'views/contribute/ContributorList';
 import StaticPage from './StaticPage';

@@ -1,4 +1,4 @@
-import * as React from 'react';
+import React from 'react';
 import classnames from 'classnames';
 
 import type { LatLngTuple, Venue, VenueLocation, VenueLocationMap } from 'types/venues';

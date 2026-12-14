@@ -1,4 +1,4 @@
-import * as React from 'react';
+import React from 'react';
 import { connect } from 'react-redux';
 import { get, minBy, range, omit } from 'lodash-es';
 import NUSModerator, { AcadWeekInfo } from 'nusmoderator';
@@ -34,7 +34,7 @@ import {
   getSemesterTimetableLessons,
 } from 'selectors/timetables';
 import ExternalLink from 'views/components/ExternalLink';
-import * as weatherAPI from 'apis/weather';
+import { fourDay, tomorrow, twoHour } from 'apis/weather';
 import config from 'config';
 import withTimer, { TimerData } from 'views/hocs/withTimer';
 import makeResponsive from 'views/hocs/makeResponsive';
@@ -131,24 +131,21 @@ export class TodayContainerComponent extends React.PureComponent<Props, State> {
   };
 
   override componentDidMount() {
-    weatherAPI
-      .twoHour(this.props.currentTime)
+    twoHour(this.props.currentTime)
       .then((weather) => {
         if (!weather) return;
         this.setState((prevState) => ({ weather: { ...prevState.weather, '0': weather } }));
       })
       .catch(captureException);
 
-    weatherAPI
-      .tomorrow(this.props.currentTime)
+    tomorrow(this.props.currentTime)
       .then((weather) => {
         if (!weather) return;
         this.setState((prevState) => ({ weather: { ...prevState.weather, '1': weather } }));
       })
       .catch(captureException);
 
-    weatherAPI
-      .fourDay(this.props.currentTime)
+    fourDay(this.props.currentTime)
       .then((forecasts) => {
         this.setState(
           produce((draft) => {

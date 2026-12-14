@@ -1,4 +1,4 @@
-import * as React from 'react';
+import React from 'react';
 import classnames from 'classnames';
 import { map, sumBy } from 'lodash-es';
 import { connect } from 'react-redux';

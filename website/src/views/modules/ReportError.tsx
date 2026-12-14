@@ -4,7 +4,7 @@ import classnames from 'classnames';
 import { produce } from 'immer';
 import axios from 'axios';
 import { AlertTriangle } from 'react-feather';
-import * as Sentry from '@sentry/browser';
+import { captureException, setExtras } from '@sentry/browser';
 import { addWeeks, isWithinInterval } from 'date-fns';
 import modregData from 'data/modreg-schedule.json';
 
@@ -170,8 +170,8 @@ const ReportError = memo<Props>(({ module }) => {
       })
       .then(() => setFormState({ type: 'submitted' }))
       .catch((error) => {
-        Sentry.setExtras({ ...formData });
-        Sentry.captureException(error);
+        setExtras({ ...formData });
+        captureException(error);
         setFormState({ type: 'error' });
       });
   }, [formData, module, debug]);
