@@ -30,7 +30,10 @@ const PrivacyContainer: React.FC = () => (
         We don&apos;t store your timetables, planner, or settings on our servers. There is no
         database of user data.
       </li>
-      <li>We don&apos;t sell your data, and we don&apos;t show ads.</li>
+      <li>
+        We don&apos;t sell your data. NUSMods itself doesn&apos;t show ads — the third-party Disqus
+        comments widget may show its own.
+      </li>
     </ul>
 
     <h3>What&apos;s stored on your device</h3>
@@ -106,8 +109,8 @@ const PrivacyContainer: React.FC = () => (
       </li>
       <li>
         <strong>Comments:</strong> module pages show comments powered by Disqus, a third-party
-        service with its own privacy policy. In Settings, you can choose to load comments only when
-        you want to read them.
+        service with its own privacy policy. Disqus may show its own ads and load its own tracking
+        code. In Settings, you can choose to load comments only when you want to read them.
       </li>
     </ul>
 
