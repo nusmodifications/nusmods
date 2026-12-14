@@ -1,6 +1,6 @@
 {
   "installCommand": "pnpm install --frozen-lockfile",
-  "buildCommand": "pnpm typecheck",
+  "buildCommand": "pnpm typecheck && mkdir -p public",
   "functions": {
     "api/mcp.ts": {
       "maxDuration": 30
