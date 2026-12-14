@@ -40,7 +40,7 @@ describe('validateProposal', () => {
     expect(validateProposal({ 'COM1-B108': { floor: 3 } }).ok).toBe(true);
     expect(validateProposal({ 'COM1-B108': { floor: 'B1' } }).ok).toBe(true);
     expect(validateProposal({ 'COM1-B108': { floor: null } }).ok).toBe(true);
-    for (const floor of [51, -11, 'x'.repeat(21), {}]) {
+    for (const floor of [51, -11, 2.5, 'x'.repeat(21), {}]) {
       expect(validateProposal({ 'COM1-B108': { floor } }).ok, `floor ${floor}`).toBe(false);
     }
   });
@@ -103,6 +103,13 @@ describe('canonicalVenueCode', () => {
     expect(canonicalVenueCode('com1-b108', ['COM1-B108', 'E3-01'])).toBe('COM1-B108');
   });
 
+  it('prefers an exact key over case variants', () => {
+    // Legacy duplicates (i3-0344 / I3-0344) must not redirect a correction
+    // aimed at one key onto the other.
+    expect(canonicalVenueCode('I3-0344', ['i3-0344', 'I3-0344'])).toBe('I3-0344');
+    expect(canonicalVenueCode('i3-0344', ['i3-0344', 'I3-0344'])).toBe('i3-0344');
+  });
+
   it('upper-cases unknown codes', () => {
     expect(canonicalVenueCode('zzz-1', ['COM1-B108'])).toBe('ZZZ-1');
   });
@@ -138,10 +145,13 @@ describe('validateSubmission', () => {
     expect(validateSubmission({ ...valid, room: 'x'.repeat(121) }).valid).toBe(false);
   });
 
-  it('rejects non-integer or out-of-range floors', () => {
-    for (const floor of [51, -11, 2.5, 'B1']) {
+  it('rejects non-integer or out-of-range floors, accepts short labels', () => {
+    for (const floor of [51, -11, 2.5, 'x'.repeat(21)]) {
       expect(validateSubmission({ ...valid, floor }).valid, String(floor)).toBe(false);
     }
+    // Intake and patch validation share one floor rule (venues.json allows
+    // label floors like "Ground"), so they cannot drift apart.
+    expect(validateSubmission({ ...valid, floor: 'Ground' }).valid).toBe(true);
   });
 
   it('accepts partial submissions and requires at least one field', () => {

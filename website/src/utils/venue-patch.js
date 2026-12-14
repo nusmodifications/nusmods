@@ -42,11 +42,48 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
  */
 function canonicalVenueCode(venue, knownVenueCodes) {
   if (Array.isArray(knownVenueCodes)) {
+    // Exact match wins: legacy case-variant duplicates (eg. i3-0344 /
+    // I3-0344) must not redirect a correction aimed at one key onto the
+    // other. Case-insensitive matching is only the fallback.
+    if (knownVenueCodes.includes(venue)) {
+      return venue;
+    }
     const lower = venue.toLowerCase();
     const match = knownVenueCodes.find((code) => code.toLowerCase() === lower);
     if (match) return match;
   }
   return venue.toUpperCase();
+}
+
+/**
+ * Shared floor rule, mirroring the venues.json data model (number | string |
+ * null): an integer in [-10, 50], or a short label (eg. "Ground") with no
+ * control characters. Used by both patch validation and form intake so the
+ * two cannot drift.
+ * @param {unknown} value
+ * @param {boolean} allowNull patches may set floor to null to clear it; form
+ *   intake treats an absent floor as "unchanged" instead
+ * @returns {string|null} error message, or null when valid
+ */
+function floorError(value, allowNull) {
+  if (value === null) {
+    return allowNull ? null : 'floor must not be null';
+  }
+  if (typeof value === 'number') {
+    if (Number.isInteger(value) && value >= -10 && value <= 50) {
+      return null;
+    }
+    return 'floor must be an integer between -10 and 50';
+  }
+  if (
+    typeof value === 'string' &&
+    value.trim() !== '' &&
+    value.length <= 20 &&
+    !CONTROL_CHARS_RE.test(value)
+  ) {
+    return null;
+  }
+  return 'floor must be an integer between -10 and 50 or a short label';
 }
 
 /**
@@ -91,17 +128,9 @@ function validatePatch(patch) {
         return 'roomName must not contain control characters';
       }
     } else if (key === 'floor') {
-      const floor = patch.floor;
-      const numeric =
-        typeof floor === 'number' && Number.isFinite(floor) && floor >= -10 && floor <= 50;
-      const textual =
-        typeof floor === 'string' &&
-        floor.trim() !== '' &&
-        floor.length <= 20 &&
-        !CONTROL_CHARS_RE.test(floor);
-      const empty = floor === null;
-      if (!(numeric || textual || empty)) {
-        return 'floor must be a number in [-10, 50], a short string, or null';
+      const error = floorError(patch.floor, true);
+      if (error) {
+        return error;
       }
     } else if (key === 'location') {
       const location = patch.location;
@@ -175,7 +204,7 @@ function patchVenueEntry(existing, patch) {
  * Shared by the intake endpoint and the batch scripts so validation cannot
  * drift between them.
  * @param {unknown} body
- * @returns {{ valid: true, submission: { venue: string, roomName: string, floor: number, latitude: number, longitude: number, reporterEmail?: string, debug?: boolean } } | { valid: false, error: string }}
+ * @returns {{ valid: true, submission: { venue: string, roomName: string|undefined, floor: number|string|undefined, latitude: number|undefined, longitude: number|undefined, reporterEmail?: string, debug?: boolean } } | { valid: false, error: string }}
  */
 function validateSubmission(body) {
   if (typeof body !== 'object' || body === null) {
@@ -206,8 +235,11 @@ function validateSubmission(body) {
 
   let floorValue;
   if (floor !== undefined && floor !== null) {
-    if (typeof floor !== 'number' || !Number.isInteger(floor) || floor < -10 || floor > 50) {
-      return { valid: false, error: 'floor must be an integer between -10 and 50' };
+    // Same rule as patches (integer or short label), minus the null-clear:
+    // an absent floor at intake means "unchanged".
+    const error = floorError(floor, false);
+    if (error) {
+      return { valid: false, error };
     }
     floorValue = floor;
   }
@@ -296,4 +328,5 @@ module.exports = {
   patchVenueEntry,
   validateSubmission,
   caseVariantDuplicateGroups,
+  floorError,
 };

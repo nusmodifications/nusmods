@@ -11,11 +11,37 @@
  *   keys on existing entries survive.
  */
 
-const { canonicalVenueCode, validateProposal, patchVenueEntry } = require('./venue-patch.js');
+const {
+  canonicalVenueCode,
+  validateProposal,
+  patchVenueEntry,
+  caseVariantDuplicateGroups,
+} = require('./venue-patch.js');
 
 // Proposal comments carry a machine-readable marker so the batch script can
 // tell proposals apart from ordinary conversation and queue noise.
 const PROPOSAL_MARKER = '<!-- venue-proposal v1 -->';
+
+/**
+ * Order-insensitive canonicalisation of a value for identity comparison:
+ * objects compare by sorted keys, so { x, y } and { y, x } pins are the same
+ * proposal. Used for contest detection (JSON.stringify alone would treat
+ * differently-ordered but equivalent patches as distinct).
+ * @param {unknown} value
+ * @returns {string}
+ */
+function stableKey(value) {
+  if (Array.isArray(value)) {
+    return `[${value.map(stableKey).join(',')}]`;
+  }
+  if (value !== null && typeof value === 'object') {
+    return `{${Object.keys(value)
+      .sort()
+      .map((key) => `${JSON.stringify(key)}:${stableKey(value[key])}`)
+      .join(',')}}`;
+  }
+  return JSON.stringify(value);
+}
 
 /**
  * Extracts the first fenced code block from a string, or undefined.
@@ -151,7 +177,7 @@ function groupProposals(proposals, knownVenueCodes) {
   for (const [canonical, list] of byVenue) {
     const distinct = new Map();
     for (const proposal of list) {
-      const key = JSON.stringify(proposal.patch);
+      const key = stableKey(proposal.patch);
       if (!distinct.has(key)) distinct.set(key, []);
       distinct.get(key).push(proposal);
     }
@@ -175,20 +201,64 @@ function groupProposals(proposals, knownVenueCodes) {
 }
 
 /**
+ * Routes proposals for venues with legacy case-variant duplicate keys (eg.
+ * both i3-0344 and I3-0344 in venues.json) into the contested list: there is
+ * no safe way to pick which key a correction targets, so a human decides.
+ * @param {ReturnType<typeof groupProposals>} grouped
+ * @param {Record<string, object>} venues
+ * @returns {ReturnType<typeof groupProposals>}
+ */
+function routeCaseAmbiguous(grouped, venues) {
+  const ambiguous = new Set(
+    caseVariantDuplicateGroups(venues)
+      .flat()
+      .map((key) => key.toLowerCase()),
+  );
+  if (ambiguous.size === 0) {
+    return grouped;
+  }
+
+  const applied = new Map();
+  const contested = new Map(grouped.contested);
+  for (const [canonical, entry] of grouped.applied) {
+    if (!ambiguous.has(canonical.toLowerCase())) {
+      applied.set(canonical, entry);
+      continue;
+    }
+    const list = contested.get(canonical) ?? [];
+    for (const source of entry.sources) {
+      list.push({ venue: entry.venue, patch: entry.patch, source });
+    }
+    contested.set(canonical, list);
+  }
+  return { applied, contested };
+}
+
+/**
  * Computes the patched venues map for the batch diff: field-level merges over
  * the current entries; unknown venues are appended under their proposed code.
+ * A proposal for an unknown venue without a roomName cannot form a valid
+ * venues.json entry (roomName is required by the Venue type and read
+ * unguarded by venue search), so it is reported as incomplete instead of
+ * applied. Partial patches against complete existing entries are fine.
  * @param {Map<string, { venue: string, patch: object }>} applied
  * @param {Record<string, object>} venues current venues.json contents
- * @returns {{ venues: Record<string, object>, newKeys: string[] }}
+ * @returns {{ venues: Record<string, object>, newKeys: string[], incomplete: { venue: string, patch: object }[] }}
  */
 function computePatchedVenues(applied, venues) {
   const next = { ...venues };
   const newKeys = [];
+  const incomplete = [];
   for (const [canonical, entry] of applied) {
-    const existingKey = Object.keys(venues).find(
-      (key) => key.toLowerCase() === canonical.toLowerCase(),
-    );
+    const existingKey =
+      venues[canonical] !== undefined
+        ? canonical
+        : Object.keys(venues).find((key) => key.toLowerCase() === canonical.toLowerCase());
     if (existingKey === undefined) {
+      if (entry.patch.roomName === undefined) {
+        incomplete.push({ venue: entry.venue, patch: entry.patch });
+        continue;
+      }
       newKeys.push(entry.venue);
     }
     next[existingKey ?? entry.venue] = patchVenueEntry(
@@ -196,7 +266,7 @@ function computePatchedVenues(applied, venues) {
       entry.patch,
     );
   }
-  return { venues: next, newKeys };
+  return { venues: next, newKeys, incomplete };
 }
 
 /**
@@ -205,10 +275,11 @@ function computePatchedVenues(applied, venues) {
  * link, so the maintainer's verify-against-source pass is one screen.
  * @param {ReturnType<typeof groupProposals>} grouped
  * @param {Record<string, object>} venues
- * @param {{ venue: string, patch: object, issueNumber: number, issueUrl: string, author?: string }[]} legacy open corrections from the pre-batch flow, carried over for manual review (never applied automatically)
+ * @param {{ legacy?: { venue: string, patch: object, issueNumber: number, issueUrl: string, author?: string }[], incomplete?: { venue: string, patch: object }[] }} [extras] open corrections from the pre-batch flow and incomplete new-venue proposals, both carried over for manual review (never applied automatically)
  * @returns {string}
  */
-function buildBodyIndex(grouped, venues, legacy = []) {
+function buildBodyIndex(grouped, venues, extras = {}) {
+  const { legacy = [], incomplete = [] } = extras;
   const lines = ['## Venue batch review index', ''];
   lines.push(
     'Each proposal below must be verified against NUS sources or an independent',
@@ -242,6 +313,33 @@ function buildBodyIndex(grouped, venues, legacy = []) {
     lines.push('');
   }
 
+  if (incomplete.length > 0) {
+    lines.push('### Incomplete proposals (not applied)');
+    lines.push(
+      'These target venues not yet in venues.json but carry no room name, so',
+      'they cannot form a valid entry. Ask the reporter for a room name.',
+      '',
+    );
+    for (const entry of incomplete) {
+      lines.push(`- ${entry.venue}: ${JSON.stringify(entry.patch)}`);
+    }
+    lines.push('');
+  }
+
+  const duplicateGroups = caseVariantDuplicateGroups(venues);
+  if (duplicateGroups.length > 0) {
+    lines.push('### Legacy case-variant duplicate keys (manual attention)');
+    lines.push(
+      'venues.json holds these keys with different casing; proposals touching',
+      'them are listed as contested. Merge the duplicates manually.',
+      '',
+    );
+    for (const group of duplicateGroups) {
+      lines.push(`- ${group.join(' / ')}`);
+    }
+    lines.push('');
+  }
+
   if (legacy.length > 0) {
     lines.push('### Carried over from open venue-data issues (not applied)');
     lines.push(
@@ -257,7 +355,12 @@ function buildBodyIndex(grouped, venues, legacy = []) {
     lines.push('');
   }
 
-  if (!grouped.applied.size && !grouped.contested.size && legacy.length === 0) {
+  if (
+    !grouped.applied.size &&
+    !grouped.contested.size &&
+    legacy.length === 0 &&
+    incomplete.length === 0
+  ) {
     lines.push('_No pending proposals._');
   }
   return lines.join('\n');
@@ -266,9 +369,11 @@ function buildBodyIndex(grouped, venues, legacy = []) {
 module.exports = {
   PROPOSAL_MARKER,
   getCodeBlock,
+  stableKey,
   parseLegacyIssueProposal,
   parseProposalComment,
   groupProposals,
+  routeCaseAmbiguous,
   computePatchedVenues,
   buildBodyIndex,
 };

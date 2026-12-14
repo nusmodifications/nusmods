@@ -7,8 +7,8 @@ Create a new issue on GitHub with this checklist after the finals every semester
 ### Around End of Semester 2
 
 - [ ] Rotate `GITHUB_API_TOKEN`, which expires after 366 days, and update it in both deployment platforms:
-  - [ ] In the [Cloudflare workers](https://github.com/nusmodifications/serverless-functions), update the token on the Cloudflare dashboard and grant write permissions under [Issues](https://docs.github.com/en/rest/issues/issues?apiVersion=2026-03-10#create-an-issue) for the `nusmods` repository so venue issues can be created.
-  - [ ] In Vercel, update the token for both the `nusmods-website` and `nusmods-export` projects so fork PR builds can be identified by `vercel_ignore_build.sh`. The token is used by the projects' ignored build step, not by either service at runtime.
+  - [ ] In Vercel, update the token for both the `nusmods-website` and `nusmods-export` projects. For `nusmods-website` the token is used at runtime by the venue-feedback endpoint (`/api/venue-feedback`) to record venue proposals on GitHub, so it needs write access under [Issues](https://docs.github.com/en/rest/issues/issues?apiVersion=2026-03-10#create-an-issue) for the `nusmods` repository; for `nusmods-export` it identifies fork PR builds via `vercel_ignore_build.sh`. If the token is missing or mis-scoped, venue corrections fail to record (the form shows a submission error).
+  - [ ] The venue-correction Cloudflare worker (nusmods-venue-github-hook) was retired with the batch-PR flow cutover (#4533); no token update is needed there.
 
 ### 1 week before NUS IT Data Update
 

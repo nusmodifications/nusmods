@@ -22,6 +22,20 @@ const ACTIVE_LABEL = 'venue-batch-active';
 const QUEUE_LABEL = 'venue-batch-queue';
 const QUEUE_ISSUE_TITLE = 'Venue batch queue';
 
+// Every improve-form view would otherwise fan out to GitHub with the
+// privileged token; a burst of views (or a scripted loop) could exhaust the
+// shared rate limit and take POST intake down with it. A short per-instance
+// TTL collapses view bursts; Vercel containers are ephemeral, so this is a
+// best-effort brake, not a cache guarantee.
+const PROPOSAL_CACHE_TTL_MS = 30_000;
+const MAX_QUEUES_SCANNED = 5;
+const proposalCache = new Map();
+
+/** Test hook: drop the per-instance proposal cache. */
+function clearProposalCache() {
+  proposalCache.clear();
+}
+
 function headers() {
   if (!process.env.GITHUB_API_TOKEN) {
     throw new Error('GITHUB_API_TOKEN is required');
@@ -36,7 +50,7 @@ function headers() {
 async function gh(pathname, options = {}) {
   const res = await fetch(`${API}${pathname}`, {
     ...options,
-    headers: { ...headers(), ...(options.headers ?? {}) },
+    headers: { ...headers(), ...options.headers },
   });
   if (!res.ok) {
     throw new Error(`GitHub API responded with ${res.status} for ${pathname}`);
@@ -46,8 +60,11 @@ async function gh(pathname, options = {}) {
 
 async function ghPaginated(pathname) {
   const items = [];
-  for (let page = 1; page <= 10; page++) {
-    const separator = pathname.includes('?') ? '&' : '?';
+  const separator = pathname.includes('?') ? '&' : '?';
+  // 50 pages x 100 = 5000 comments per source; the guard catches runaway
+  // pagination rather than capping realistic batch PRs.
+  const maxPages = 50;
+  for (let page = 1; page <= maxPages; page++) {
     const batch = await gh(`${pathname}${separator}per_page=100&page=${page}`);
     if (!Array.isArray(batch)) {
       throw new Error(`expected a JSON array from ${pathname}`);
@@ -57,7 +74,7 @@ async function ghPaginated(pathname) {
       return items;
     }
   }
-  throw new Error(`pagination truncated after 10 pages for ${pathname}`);
+  throw new Error(`pagination truncated after ${maxPages} pages for ${pathname}`);
 }
 
 async function findActiveBatchPr() {
@@ -67,7 +84,11 @@ async function findActiveBatchPr() {
 
 async function findQueueIssue() {
   const issues = await ghPaginated(`/issues?labels=${encodeURIComponent(QUEUE_LABEL)}&state=open`);
-  return issues.find((issue) => !issue.pull_request) ?? null;
+  // Oldest first: two concurrent submissions can race two queue issues into
+  // existence; always posting to the oldest keeps proposals together.
+  return (
+    issues.filter((issue) => !issue.pull_request).sort((a, b) => a.number - b.number)[0] ?? null
+  );
 }
 
 async function createQueueIssue() {
@@ -130,6 +151,9 @@ async function postVenueFeedback(req, res) {
       : 'Recorded on the active venue batch for maintainer review.',
     queued,
   });
+
+  // A fresh proposal must show up immediately, not after the cache TTL.
+  clearProposalCache();
 }
 
 /** @type {import('./handler').Handler} */
@@ -143,13 +167,25 @@ async function getVenueProposals(req, res) {
   const knownCodes = Object.keys(venuesJson);
   const canonical = canonicalVenueCode(venue, knownCodes);
 
+  const cached = proposalCache.get(canonical);
+  if (cached && cached.expiresAt > Date.now()) {
+    res.json({ proposals: cached.proposals });
+    return;
+  }
+
   const sources = [];
   const active = await findActiveBatchPr();
   if (active) {
     sources.push(...(await ghPaginated(`/issues/${active.number}/comments`)));
   }
   const queue = await ghPaginated(`/issues?labels=${encodeURIComponent(QUEUE_LABEL)}&state=open`);
-  for (const issue of queue) {
+  // Bound the fan-out per request; several open queue issues at once means
+  // the maintainer needs to open a batch PR, and the oldest ones win.
+  const queues = queue
+    .filter((issue) => !issue.pull_request)
+    .sort((a, b) => a.number - b.number)
+    .slice(0, MAX_QUEUES_SCANNED);
+  for (const issue of queues) {
     sources.push(...(await ghPaginated(`/issues/${issue.number}/comments`)));
   }
 
@@ -165,6 +201,8 @@ async function getVenueProposals(req, res) {
       url: proposal.source.url ?? null,
     }));
 
+  proposalCache.set(canonical, { proposals, expiresAt: Date.now() + PROPOSAL_CACHE_TTL_MS });
+
   res.json({ proposals });
 }
 
@@ -173,4 +211,5 @@ module.exports = {
   getVenueProposals,
   proposalCommentBody,
   findActiveBatchPr,
+  clearProposalCache,
 };

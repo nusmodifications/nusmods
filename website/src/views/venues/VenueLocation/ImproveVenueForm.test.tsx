@@ -105,12 +105,12 @@ describe('ImproveVenueForm', () => {
     );
 
     expect(axios.post).toHaveBeenCalledTimes(1);
+    // Only the fields the user actually changed are proposed: room typed,
+    // pin placed via the jump select; floor untouched (stays unproposed).
     expect(axios.post).toHaveBeenCalledWith(config.venueFeedbackApi, {
       venue: 'COM1-B108',
-      reporterEmail: '',
-      floor: 1,
-      latlng: CENTRAL_LIBRARY,
       room: 'Seminar Room 1',
+      latlng: CENTRAL_LIBRARY,
     });
   });
 
@@ -147,11 +147,10 @@ describe('ImproveVenueForm', () => {
     );
 
     expect(axios.post).toHaveBeenCalledTimes(1);
+    // The untouched floor (3) is NOT re-proposed — only the changed room.
     expect(axios.post).toHaveBeenCalledWith(config.venueFeedbackApi, {
       venue: 'COM1-B108',
-      reporterEmail: '',
       room: 'New Room',
-      floor: 3,
     });
   });
 

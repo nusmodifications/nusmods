@@ -48,9 +48,11 @@ type ProposalLink = {
 
 type State = {
   // Form data
-  reporterEmail: string;
   roomName: string;
-  floor: number;
+  // The floor input as a string: '' means "no floor given", which also lets
+  // the form leave a recorded label floor (eg. "Ground") untouched instead
+  // of proposing a wrong numeric default.
+  floor: string;
   // The pin the user placed; null until they place one explicitly.
   location: LatLngTuple | null;
 
@@ -90,32 +92,34 @@ export default class ImproveVenueForm extends React.PureComponent<Props, State> 
     super(props);
 
     const { existingLocation } = props;
-    const locationInfo = {
-      roomName: '',
-      floor: 1,
-    };
 
-    // Make sure we copy only non-null values into the new location
-    if (existingLocation) {
-      locationInfo.roomName = existingLocation.roomName;
-
-      if (typeof existingLocation.floor === 'number') {
-        locationInfo.floor = existingLocation.floor;
-      }
-    }
+    // A recorded floor we can show in the numeric input; label floors (eg.
+    // "Ground") or a missing floor start empty, and an untouched empty floor
+    // is never proposed as a change.
+    const initialFloor =
+      typeof existingLocation?.floor === 'number' ? String(existingLocation.floor) : '';
 
     this.state = {
       center: existingLocation?.location
         ? [existingLocation.location.y, existingLocation.location.x]
         : wellKnownLocations['Central Library'],
-      reporterEmail: '',
+      roomName: (existingLocation?.roomName ?? '').trim(),
+      floor: initialFloor,
       location: null,
       proposals: null,
       submitting: false,
       submitted: false,
       isMapExpanded: false,
       promptUpdateMap: false,
-      ...locationInfo,
+    };
+  }
+
+  /** The recorded values this form started from — fields matching these are not proposed. */
+  private baseline(): { roomName: string; floor: string } {
+    const { existingLocation } = this.props;
+    return {
+      roomName: (existingLocation?.roomName ?? '').trim(),
+      floor: typeof existingLocation?.floor === 'number' ? String(existingLocation.floor) : '',
     };
   }
 
@@ -129,7 +133,9 @@ export default class ImproveVenueForm extends React.PureComponent<Props, State> 
   /**
    * A correction exists when a pin is placed, or (for venues that already
    * have data) when a field differs from the recorded values — partial
-   * corrections need not re-place the pin.
+   * corrections need not re-place the pin. For an unknown venue the pin is
+   * the correction (a room name completes it; the batch flow flags
+   * room-name-less proposals as incomplete).
    */
   hasCorrections = (): boolean => {
     const { location, roomName, floor } = this.state;
@@ -139,11 +145,10 @@ export default class ImproveVenueForm extends React.PureComponent<Props, State> 
       return location !== null;
     }
 
-    return (
-      location !== null ||
-      roomName !== (existingLocation.roomName ?? '') ||
-      floor !== existingLocation.floor
-    );
+    const { roomName: initialRoom, floor: initialFloor } = this.baseline();
+    // Trim both sides: a trailing-space edit is not a correction (the
+    // endpoint trims too), and recorded names may carry whitespace.
+    return location !== null || roomName.trim() !== initialRoom || floor !== initialFloor;
   };
 
   onSubmit = (evt: React.SyntheticEvent<HTMLFormElement>) => {
@@ -158,17 +163,31 @@ export default class ImproveVenueForm extends React.PureComponent<Props, State> 
 
     this.setState({ submitting: true });
 
-    const { reporterEmail, roomName, floor, location } = this.state;
+    const { roomName, floor, location } = this.state;
     const { venue } = this.props;
+    const { roomName: initialRoom, floor: initialFloor } = this.baseline();
+
+    // Propose only what actually changed: an untouched room/floor must never
+    // ride along in the payload (a recorded label floor or a missing room
+    // name would otherwise be overwritten with defaults).
+    const payload: { venue: string; room?: string; floor?: number; latlng?: LatLngTuple } = {
+      venue,
+    };
+    if (roomName.trim() !== initialRoom) {
+      payload.room = roomName.trim();
+    }
+    if (floor !== initialFloor && floor !== '') {
+      const parsed = parseInt(floor, 10);
+      if (!Number.isNaN(parsed)) {
+        payload.floor = parsed;
+      }
+    }
+    if (location) {
+      payload.latlng = location;
+    }
 
     axios
-      .post(config.venueFeedbackApi, {
-        venue,
-        reporterEmail,
-        room: roomName,
-        floor,
-        ...(location ? { latlng: location } : {}),
-      })
+      .post(config.venueFeedbackApi, payload)
       .then(() => this.setState({ submitted: true }))
       .catch((originalError) => {
         const error = new Error(
@@ -209,15 +228,15 @@ export default class ImproveVenueForm extends React.PureComponent<Props, State> 
   };
 
   override render() {
-    const { location, reporterEmail, floor, roomName, isMapExpanded } = this.state;
+    const { location, floor, roomName, isMapExpanded } = this.state;
 
     if (this.state.submitted) {
       return (
         <div className={styles.submitted}>
           <ThumbsUp />
           <p>
-            Thank you for helping us improve NUSMods. If you have left your email, we will send you
-            a message when your update goes live!
+            Thank you for helping us improve NUSMods! A maintainer will review your correction and
+            merge it once it is verified.
           </p>
         </div>
       );
@@ -242,23 +261,6 @@ export default class ImproveVenueForm extends React.PureComponent<Props, State> 
           </div>
         )}
 
-        <div className="form-group col-sm-12">
-          <label htmlFor="improve-venue-email">Email (optional)</label>
-          <input
-            className="form-control"
-            id="improve-venue-email"
-            aria-describedby="improve-venue-email-help"
-            type="email"
-            placeholder="example@nusmods.com"
-            value={reporterEmail}
-            onChange={(evt) => this.setState({ reporterEmail: evt.target.value })}
-          />
-          <small className="form-text text-muted" id="improve-venue-email-help">
-            This will be visible publicly. If you fill this we can contact you when your
-            contribution goes live.
-          </small>
-        </div>
-
         <div className="form-group col-sm-7">
           <label htmlFor="improve-venue-room">Room Name</label>
           <input
@@ -282,16 +284,10 @@ export default class ImproveVenueForm extends React.PureComponent<Props, State> 
             step="1"
             placeholder="eg. 1"
             value={floor}
-            onChange={(evt) => {
-              const newFloor = parseInt(evt.target.value, 10);
-              if (!Number.isNaN(newFloor)) {
-                this.setState({ floor: newFloor });
-              }
-            }}
-            required
+            onChange={(evt) => this.setState({ floor: evt.target.value })}
           />
           <small className="form-text text-muted" id="improve-venue-floor-help">
-            Use negative numbers for basement floors
+            Use negative numbers for basement floors. Leave empty to keep the recorded floor.
           </small>
         </div>
 

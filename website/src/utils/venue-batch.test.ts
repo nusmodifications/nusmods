@@ -7,6 +7,8 @@ import {
   groupProposals,
   parseLegacyIssueProposal,
   parseProposalComment,
+  routeCaseAmbiguous,
+  stableKey,
 } from './venue-batch';
 
 const proposalComment = (venue: string, patch: object, login = 'reporter') => ({
@@ -103,6 +105,25 @@ describe('computePatchedVenues', () => {
     expect(next['NEW-1']).toEqual({ roomName: 'N' });
     expect(newKeys).toEqual(['NEW-1']);
   });
+
+  it('flags new venues without a room name as incomplete instead of applying', () => {
+    const {
+      venues: next,
+      newKeys,
+      incomplete,
+    } = computePatchedVenues(new Map([['NEW-1', { venue: 'NEW-1', patch: { floor: 2 } }]]), {});
+    expect(next['NEW-1']).toBeUndefined();
+    expect(newKeys).toEqual([]);
+    expect(incomplete).toEqual([{ venue: 'NEW-1', patch: { floor: 2 } }]);
+  });
+
+  it('allows partial patches against complete existing entries', () => {
+    const { incomplete } = computePatchedVenues(
+      new Map([['COM1-B108', { venue: 'COM1-B108', patch: { floor: 2 } }]]),
+      { 'COM1-B108': { roomName: 'R', floor: 1 } },
+    );
+    expect(incomplete).toEqual([]);
+  });
 });
 
 describe('parseLegacyIssueProposal', () => {
@@ -159,15 +180,21 @@ describe('buildBodyIndex', () => {
 
   it('renders the legacy carry-over section when given', () => {
     const grouped = groupProposals([], ['COM1-B108']);
-    const index = buildBodyIndex(grouped, {}, [
+    const index = buildBodyIndex(
+      grouped,
+      {},
       {
-        venue: 'COM1-B108',
-        patch: { floor: 2 },
-        issueNumber: 123,
-        issueUrl: 'https://github.com/nusmodifications/nusmods/issues/123',
-        author: 'legacy-reporter',
+        legacy: [
+          {
+            venue: 'COM1-B108',
+            patch: { floor: 2 },
+            issueNumber: 123,
+            issueUrl: 'https://github.com/nusmodifications/nusmods/issues/123',
+            author: 'legacy-reporter',
+          },
+        ],
       },
-    ]);
+    );
     expect(index).toContain('### Carried over from open venue-data issues (not applied)');
     expect(index).toContain('issues/123');
     expect(index).toContain('@legacy-reporter');
@@ -175,7 +202,56 @@ describe('buildBodyIndex', () => {
 
   it('still shows the empty state with no proposals at all', () => {
     const grouped = groupProposals([], ['COM1-B108']);
-    const index = buildBodyIndex(grouped, {}, []);
+    const index = buildBodyIndex(grouped, {}, {});
     expect(index).toContain('_No pending proposals._');
+  });
+
+  it('renders incomplete proposals and case-variant warnings', () => {
+    const grouped = groupProposals([], []);
+    const index = buildBodyIndex(
+      grouped,
+      { 'i3-0336': {}, 'I3-0336': {} },
+      {
+        incomplete: [{ venue: 'NEW-1', patch: { floor: 2 } }],
+      },
+    );
+    expect(index).toContain('### Incomplete proposals (not applied)');
+    expect(index).toContain('NEW-1');
+    expect(index).toContain('### Legacy case-variant duplicate keys (manual attention)');
+    expect(index).toContain('i3-0336 / I3-0336');
+  });
+});
+
+describe('stableKey', () => {
+  it('treats differently-ordered objects as equal', () => {
+    expect(stableKey({ x: 1, y: 2 })).toBe(stableKey({ y: 2, x: 1 }));
+    expect(stableKey({ a: { b: 1, c: 2 } })).toBe(stableKey({ a: { c: 2, b: 1 } }));
+    expect(stableKey({ x: 1 })).not.toBe(stableKey({ x: 2 }));
+  });
+});
+
+describe('routeCaseAmbiguous', () => {
+  it('moves proposals for case-variant duplicate keys to contested', () => {
+    const grouped = groupProposals(
+      [
+        { venue: 'i3-0344', patch: { floor: 2 }, source: { login: 'a' } },
+        { venue: 'COM1-B108', patch: { floor: 3 }, source: { login: 'b' } },
+      ],
+      ['i3-0344', 'I3-0344', 'COM1-B108'],
+    );
+    // i3-0344 exactly matches the lowercase key, so it is canonical there —
+    // but that key is ambiguous and must not be auto-applied.
+    const routed = routeCaseAmbiguous(grouped, { 'i3-0344': {}, 'I3-0344': {}, 'COM1-B108': {} });
+    expect(routed.applied.has('i3-0344')).toBe(false);
+    expect(routed.contested.get('i3-0344')).toHaveLength(1);
+    expect(routed.applied.has('COM1-B108')).toBe(true);
+  });
+
+  it('is a no-op without duplicate keys', () => {
+    const grouped = groupProposals(
+      [{ venue: 'COM1-B108', patch: { floor: 3 }, source: {} }],
+      ['COM1-B108'],
+    );
+    expect(routeCaseAmbiguous(grouped, { 'COM1-B108': {} })).toBe(grouped);
   });
 });

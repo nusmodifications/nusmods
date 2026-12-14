@@ -1,6 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { getVenueProposals, postVenueFeedback, proposalCommentBody } from './venue-feedback.js';
+import {
+  clearProposalCache,
+  getVenueProposals,
+  postVenueFeedback,
+  proposalCommentBody,
+} from './venue-feedback.js';
 
 const PROPOSAL_MARKER = '<!-- venue-proposal v1 -->';
 
@@ -101,6 +106,7 @@ describe('postVenueFeedback', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
+    clearProposalCache();
   });
 
   it('records the proposal on the active batch PR', async () => {
@@ -156,6 +162,26 @@ describe('postVenueFeedback', () => {
     expect(calls.find((call) => call.url.includes('/issues/42/comments'))).toBeDefined();
   });
 
+  it('posts to the oldest queue issue when a creation race left several', async () => {
+    const { mock, calls } = createFetchMock({
+      // GitHub lists newest-first; the mock hands them back unsorted.
+      queueIssues: [{ number: 43 }, { number: 42 }, { number: 45 }],
+    });
+    vi.stubGlobal('fetch', mock);
+    vi.stubEnv('GITHUB_API_TOKEN', 'test-token');
+
+    const res = mockRes();
+    await postVenueFeedback({ body: validBody } as never, res as never);
+
+    expect(res.statusCode).toBe(202);
+    expect(
+      calls.find((call) => call.method === 'POST' && call.url.includes('/issues/42/comments')),
+    ).toBeDefined();
+    expect(
+      calls.find((call) => call.method === 'POST' && call.url.includes('/issues/43/comments')),
+    ).toBeUndefined();
+  });
+
   it('rejects invalid payloads without touching GitHub', async () => {
     const { mock, calls } = createFetchMock();
     vi.stubGlobal('fetch', mock);
@@ -173,6 +199,7 @@ describe('getVenueProposals', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
+    clearProposalCache();
   });
 
   it('lists open proposals for the requested venue', async () => {
@@ -221,5 +248,30 @@ describe('getVenueProposals', () => {
     const res = mockRes();
     await getVenueProposals({ query: {} } as never, res as never);
     expect(res.statusCode).toBe(400);
+  });
+
+  it('serves repeated lookups from the short-lived cache', async () => {
+    const proposalBody = `${PROPOSAL_MARKER}\n\n\`\`\`json\n${JSON.stringify({
+      'COM1-B108': { floor: 3 },
+    })}\n\`\`\`\n`;
+    const { mock, calls } = createFetchMock({
+      activePrs: [{ number: 55, pull_request: {} }],
+      comments: {
+        55: [{ body: proposalBody, user: { login: 'alice' }, author_association: 'MEMBER' }],
+      },
+    });
+    vi.stubGlobal('fetch', mock);
+    vi.stubEnv('GITHUB_API_TOKEN', 'test-token');
+
+    const first = mockRes();
+    await getVenueProposals({ query: { venue: 'COM1-B108' } } as never, first as never);
+    const second = mockRes();
+    // Same venue, different casing: canonicalised to the same cache key.
+    await getVenueProposals({ query: { venue: 'com1-b108' } } as never, second as never);
+
+    expect(second.body).toEqual(first.body);
+    // Only the first request fanned out to GitHub's label endpoints.
+    const labelLookups = calls.filter((call) => call.url.includes('labels='));
+    expect(labelLookups).toHaveLength(2);
   });
 });
