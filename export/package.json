@@ -13,7 +13,7 @@
     "watch": "tsc --watch",
     "dev": "run-p nodemon watch",
     "devtools": "cross-env DEVTOOLS=1 pnpm dev",
-    "lint": "oxlint -c oxlint.config.mjs src",
+    "lint": "oxlint -c oxlint.config.mjs src api",
     "typecheck": "tsc --noEmit",
     "check": "run-s lint typecheck"
   },
