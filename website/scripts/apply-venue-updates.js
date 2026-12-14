@@ -1,13 +1,8 @@
 #!/usr/bin/env node
 
 /**
- * Downloads location update issues from GitHub and applies them to venues.json.
- *
- * Hardening (round-3/4 review): paginated fetches that throw on truncation,
- * pull-request entries skipped, GITHUB_TOKEN honoured (unauthenticated 60/hr
- * dies under pagination), proposals validated through the shared venue-patch
- * module, proposals grouped across issues by canonical venue code, and venues
- * with competing proposals are flagged and skipped instead of auto-resolved.
+ * Downloads open `venue data` issues from GitHub and applies their proposals
+ * to venues.json. Contested venues are skipped, never auto-resolved.
  */
 
 const path = require('path');
@@ -23,8 +18,7 @@ const ISSUES_URL = 'https://api.github.com/repos/nusmodifications/nusmods/issues
 const PER_PAGE = 100;
 const MAX_PAGES = 20;
 
-// Meta-issues carrying the "venue data" label that are tracking/quality issues,
-// not venue proposals — never parse corrections out of their comments.
+// Tracking/quality issues carrying the "venue data" label, not proposals.
 const SKIP_ISSUE_NUMBERS = new Set([4533, 4551]);
 
 /**
@@ -79,7 +73,7 @@ async function fetchJson(url) {
 
 /**
  * Fetches every page of a paginated list, throwing rather than silently
- * truncating (a truncated read would apply a stale proposal as latest).
+ * truncating.
  */
 async function fetchAllPages(baseUrl) {
   const items = [];
@@ -98,11 +92,8 @@ async function fetchAllPages(baseUrl) {
 }
 
 /**
- * Collects the valid proposals from an issue body and its comments, in
- * chronological order; the latest valid one wins within a single issue.
- * Invalid blocks are logged and skipped, never merged. Provenance (kind,
- * author login, author association) is returned with the winning proposal so
- * the maintainer summary shows who is being applied.
+ * Collects the valid proposals from an issue body and its comments; the
+ * latest valid one wins, with its provenance (source kind, author).
  * @param {string} issueBody
  * @param {{ body: string, login?: string, association?: string }[]} comments
  * @returns {{ proposal: { venue: string, patch: import('../src/utils/venue-patch.js').VenuePatch }, source: { kind: string, login?: string, association?: string } }|null}
@@ -154,8 +145,7 @@ function caseVariantDuplicateGroups(venues) {
 }
 
 async function main() {
-  // eslint-disable-next-line import/no-dynamic-require, global-require
-  const venues = require(VENUES_PATH);
+  const venues = JSON.parse(fs.readFileSync(VENUES_PATH, 'utf-8'));
   const knownCodes = Object.keys(venues);
 
   const issues = (
