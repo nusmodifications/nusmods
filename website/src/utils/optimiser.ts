@@ -314,9 +314,7 @@ export function isSaturdayInOptions(lessonOptions: LessonOption[]): boolean {
 }
 
 export function isSundayInOptions(lessonOptions: LessonOption[]): boolean {
-  return lessonOptions
-    .flatMap((lessonOption) => lessonOption.days)
-    .some((day) => day === 'Sunday');
+  return lessonOptions.flatMap((lessonOption) => lessonOption.days).some((day) => day === 'Sunday');
 }
 
 export function getTimeValues(timeRange: TimeRange) {

@@ -166,8 +166,8 @@ const MpeContainer: React.FC = () => {
           </p>
           <p>
             For further questions, please refer to this{' '}
-            <ExternalLink href={CPEX_FAQ_URL}>FAQ</ExternalLink>{' '}
-            provided by NUS Office of the University Registrar.
+            <ExternalLink href={CPEX_FAQ_URL}>FAQ</ExternalLink> provided by NUS Office of the
+            University Registrar.
           </p>
           <div>
             {isLoggedIn ? (
