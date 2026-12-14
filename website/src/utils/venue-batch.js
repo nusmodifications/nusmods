@@ -80,35 +80,43 @@ function getCodeBlock(text) {
 
 /**
  * True when the body carries the resolution marker: either as a STANDALONE
- * line outside any fenced code block, or as the final non-empty line
- * regardless of fence state. The second rule covers `open`'s stamps, which
- * are always appended last — a hand-authored body with a stray unclosed
- * fence would otherwise shadow the outside-a-fence check and make the
- * stamp invisible, so the comment would be re-stamped on every `open` and
- * never become durably resolved. Checking `includes` on the whole body
- * instead would be worse: a room name containing the marker (validation
- * allows arbitrary printable text) would masquerade as resolution and
- * silently swallow the proposal.
+ * line outside any fenced code block, or as the final line of `open`'s
+ * stamp shape — the last non-empty line, preceded by the blank separator
+ * that `open` always writes ("\n\n" + marker). The final-line rule covers
+ * hand-authored bodies whose stray unclosed fence would otherwise shadow
+ * the outside-a-fence check and make the stamp invisible (infinite
+ * re-stamping); requiring the blank separator keeps a quoted EXAMPLE of
+ * the marker (text, opening fence, bare marker) from being mistaken for
+ * one. Checking `includes` on the whole body would be worst of all: a room
+ * name containing the marker (validation allows arbitrary printable text)
+ * would masquerade as resolution and silently swallow the proposal.
  * @param {string} body
  * @returns {boolean}
  */
 function hasStandaloneResolvedMarker(body) {
+  const lines = body.split('\n');
   let inCodeBlock = false;
-  let lastNonEmptyLine = '';
-  for (const rawLine of body.split('\n')) {
-    const line = rawLine.trim();
-    if (line !== '') {
-      lastNonEmptyLine = line;
-    }
+  for (const rawLine of lines) {
     if (rawLine.indexOf('```') === 0) {
       inCodeBlock = !inCodeBlock;
       continue;
     }
-    if (!inCodeBlock && line === PROPOSAL_RESOLVED_MARKER) {
+    if (!inCodeBlock && rawLine.trim() === PROPOSAL_RESOLVED_MARKER) {
       return true;
     }
   }
-  return lastNonEmptyLine === PROPOSAL_RESOLVED_MARKER;
+
+  let lastIndex = -1;
+  for (let i = lines.length - 1; i >= 0; i--) {
+    if (lines[i].trim() !== '') {
+      lastIndex = i;
+      break;
+    }
+  }
+  if (lastIndex <= 0) {
+    return false;
+  }
+  return lines[lastIndex].trim() === PROPOSAL_RESOLVED_MARKER && lines[lastIndex - 1].trim() === '';
 }
 
 /**
