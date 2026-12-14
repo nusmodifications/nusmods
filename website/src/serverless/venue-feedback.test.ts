@@ -1,0 +1,212 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { getVenueProposals, postVenueFeedback, proposalCommentBody } from './venue-feedback.js';
+
+const PROPOSAL_MARKER = '<!-- venue-proposal v1 -->';
+
+type Call = { url: string; method: string; body?: string };
+
+function createFetchMock(
+  options: {
+    activePrs?: { number: number; pull_request: unknown }[];
+    queueIssues?: { number: number }[];
+    comments?: Record<
+      number,
+      { body: string; user?: { login?: string }; author_association?: string }[]
+    >;
+    createdIssueNumber?: number;
+  } = {},
+) {
+  const calls: Call[] = [];
+  const json = (data: unknown, status = 200) => ({
+    ok: status >= 200 && status < 300,
+    status,
+    json: async () => data,
+  });
+
+  const mock = vi.fn(async (url: string, init?: RequestInit) => {
+    const method = init?.method ?? 'GET';
+    calls.push({ url: String(url), method, body: init?.body as string | undefined });
+
+    if (method === 'GET') {
+      if (url.includes('labels=venue-batch-active')) {
+        return json(options.activePrs ?? []);
+      }
+      if (url.includes('labels=venue-batch-queue')) {
+        return json(options.queueIssues ?? []);
+      }
+      const match = url.match(/issues\/(\d+)\/comments/);
+      if (match) {
+        return json(options.comments?.[Number(match[1])] ?? []);
+      }
+      return json([]);
+    }
+
+    if (url.endsWith('/issues')) {
+      return json({ number: options.createdIssueNumber ?? 77 }, 201);
+    }
+    return json({ id: 1 }, 201);
+  });
+
+  return { mock, calls };
+}
+
+const validBody = {
+  venue: 'COM1-B108',
+  room: 'Lab 2',
+  floor: 3,
+  latlng: [1.2948, 103.774],
+};
+
+function mockRes() {
+  const res = {
+    statusCode: 200,
+    body: undefined as unknown,
+    status(code: number) {
+      res.statusCode = code;
+      return res;
+    },
+    json(body: unknown) {
+      res.body = body;
+      return res;
+    },
+  };
+  return res;
+}
+
+describe('proposalCommentBody', () => {
+  it('carries the marker and a self-contained object', () => {
+    const body = proposalCommentBody({
+      venue: 'COM1-B108',
+      roomName: 'Lab 2',
+      floor: 3,
+      latitude: 1.2948,
+      longitude: 103.774,
+    });
+    expect(body.startsWith(PROPOSAL_MARKER)).toBe(true);
+    expect(body).toContain('"COM1-B108"');
+    expect(body).toContain('"x": 103.774');
+    expect(body).toContain('openstreetmap.org');
+  });
+});
+
+describe('postVenueFeedback', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('records the proposal on the active batch PR', async () => {
+    const { mock, calls } = createFetchMock({
+      activePrs: [{ number: 55, pull_request: {} }],
+    });
+    vi.stubGlobal('fetch', mock);
+    vi.stubEnv('GITHUB_API_TOKEN', 'test-token');
+
+    const res = mockRes();
+    await postVenueFeedback({ body: validBody } as never, res as never);
+
+    expect(res.statusCode).toBe(202);
+    const commentPost = calls.find(
+      (call) => call.method === 'POST' && call.url.includes('/issues/55/comments'),
+    );
+    expect(commentPost).toBeDefined();
+    expect(commentPost?.body).toContain(PROPOSAL_MARKER);
+    expect(res.body).toMatchObject({ queued: false });
+  });
+
+  it('queues on the tracking issue when no batch PR is open', async () => {
+    const { mock, calls } = createFetchMock({ createdIssueNumber: 77 });
+    vi.stubGlobal('fetch', mock);
+    vi.stubEnv('GITHUB_API_TOKEN', 'test-token');
+
+    const res = mockRes();
+    await postVenueFeedback({ body: validBody } as never, res as never);
+
+    expect(res.statusCode).toBe(202);
+    expect(res.body).toMatchObject({ queued: true });
+    const created = calls.find((call) => call.method === 'POST' && call.url.endsWith('/issues'));
+    expect(created).toBeDefined();
+    const commentPost = calls.find(
+      (call) => call.method === 'POST' && call.url.includes('/issues/77/comments'),
+    );
+    expect(commentPost).toBeDefined();
+  });
+
+  it('reuses an existing queue issue', async () => {
+    const { mock, calls } = createFetchMock({
+      queueIssues: [{ number: 42 }],
+    });
+    vi.stubGlobal('fetch', mock);
+    vi.stubEnv('GITHUB_API_TOKEN', 'test-token');
+
+    const res = mockRes();
+    await postVenueFeedback({ body: validBody } as never, res as never);
+
+    expect(res.statusCode).toBe(202);
+    const created = calls.find((call) => call.method === 'POST' && call.url.endsWith('/issues'));
+    expect(created).toBeUndefined();
+    expect(calls.find((call) => call.url.includes('/issues/42/comments'))).toBeDefined();
+  });
+
+  it('rejects invalid payloads without touching GitHub', async () => {
+    const { mock, calls } = createFetchMock();
+    vi.stubGlobal('fetch', mock);
+    vi.stubEnv('GITHUB_API_TOKEN', 'test-token');
+
+    const res = mockRes();
+    await postVenueFeedback({ body: { ...validBody, latlng: [0, 0] } } as never, res as never);
+
+    expect(res.statusCode).toBe(400);
+    expect(calls).toHaveLength(0);
+  });
+});
+
+describe('getVenueProposals', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('lists open proposals for the requested venue', async () => {
+    const proposalBody = `${PROPOSAL_MARKER}\n\n\`\`\`json\n${JSON.stringify({
+      'COM1-B108': { floor: 3 },
+    })}\n\`\`\`\n`;
+    const { mock } = createFetchMock({
+      activePrs: [{ number: 55, pull_request: {} }],
+      comments: {
+        55: [
+          { body: proposalBody, user: { login: 'alice' }, author_association: 'MEMBER' },
+          { body: 'unrelated chat', user: { login: 'bob' } },
+        ],
+      },
+    });
+    vi.stubGlobal('fetch', mock);
+    vi.stubEnv('GITHUB_API_TOKEN', 'test-token');
+
+    const res = mockRes();
+    await getVenueProposals({ query: { venue: 'COM1-B108' } } as never, res as never);
+
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toEqual({
+      proposals: [
+        {
+          venue: 'COM1-B108',
+          patch: { floor: 3 },
+          author: 'alice',
+          association: 'MEMBER',
+        },
+      ],
+    });
+  });
+
+  it('requires a venue parameter', async () => {
+    const { mock } = createFetchMock();
+    vi.stubGlobal('fetch', mock);
+    vi.stubEnv('GITHUB_API_TOKEN', 'test-token');
+
+    const res = mockRes();
+    await getVenueProposals({ query: {} } as never, res as never);
+    expect(res.statusCode).toBe(400);
+  });
+});
