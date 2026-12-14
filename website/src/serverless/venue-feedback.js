@@ -34,8 +34,7 @@ const QUEUE_ISSUE_TITLE = 'Venue batch queue';
 // per-venue) bounds memory regardless of how many distinct venues are
 // queried, and one scan per TTL serves every venue.
 const PROPOSAL_CACHE_TTL_MS = 30_000;
-const MAX_QUEUES_SCANNED = 5;
-let proposalCorpus = null; // { proposals, expiresAt }
+let proposalCorpus = null; // { parsed, expiresAt }
 
 /** Test hook: drop the per-instance proposal cache. */
 function clearProposalCache() {
@@ -206,12 +205,10 @@ async function getVenueProposals(req, res) {
       sources.push(...(await ghPaginated(`/issues/${pr.number}/comments`)));
     }
     const queue = await ghPaginated(`/issues?labels=${encodeURIComponent(QUEUE_LABEL)}&state=open`);
-    // Bound the fan-out per scan; several open queue issues at once means
-    // the maintainer needs to open a batch PR, and the oldest ones win.
-    const queues = queue
-      .filter((issue) => !issue.pull_request)
-      .sort((a, b) => a.number - b.number)
-      .slice(0, MAX_QUEUES_SCANNED);
+    // Scan every open queue issue, oldest first — the same scope the batch
+    // script reads. The 30s corpus cache (not a scan cap) bounds the cost;
+    // several open queues at once means the maintainer owes a batch PR.
+    const queues = queue.filter((issue) => !issue.pull_request).sort((a, b) => a.number - b.number);
     for (const issue of queues) {
       sources.push(...(await ghPaginated(`/issues/${issue.number}/comments`)));
     }

@@ -391,11 +391,37 @@ function unexpectedStagedFiles(staged, allowed) {
 }
 
 /**
+ * Parses `gh pr view --json headRefName,isCrossRepository,baseRefName`
+ * output. gh prints a single object for `pr view` (an array for `pr list`);
+ * accept both so a shape change cannot take `open` down, and return null
+ * for anything unusable. Pure so the CLI parsing is unit-testable.
+ * @param {string} json
+ * @returns {{ headRefName: string, isCrossRepository: boolean, baseRefName: string }|null}
+ */
+function parsePrHeadInfo(json) {
+  let parsed;
+  try {
+    parsed = JSON.parse(json);
+  } catch {
+    return null;
+  }
+  const info = Array.isArray(parsed) ? parsed[0] : parsed;
+  if (info === null || typeof info !== 'object') {
+    return null;
+  }
+  return {
+    headRefName: info.headRefName,
+    isCrossRepository: info.isCrossRepository === true,
+    baseRefName: info.baseRefName,
+  };
+}
+
+/**
  * Decides whether the active batch PR's head branch is safe to force-push
- * from this repo: same-repo PRs only, and never a branch that would rewrite
- * master. A fork PR's branch lives in the fork — pushing it to origin would
- * silently miss the PR (or worse, target a same-named origin branch). Pure
- * so the guard is unit-testable.
+ * from this repo: same-repo PRs only, and never master or the PR's own base
+ * (a head that IS the base would rewrite it). A fork PR's branch lives in
+ * the fork — pushing it to origin would silently miss the PR (or worse,
+ * target a same-named origin branch). Pure so the guard is unit-testable.
  * @param {{ headRefName: string, isCrossRepository: boolean, baseRefName?: string }} pr
  * @returns {{ ok: true, branch: string } | { ok: false, reason: string }}
  */
@@ -406,10 +432,16 @@ function batchPrPushTarget(pr) {
       reason: 'the active batch PR comes from a fork — close it and run open again',
     };
   }
-  if (pr.headRefName === (pr.baseRefName ?? 'master')) {
+  if (pr.headRefName === 'master') {
     return {
       ok: false,
-      reason: `the active batch PR targets ${pr.headRefName} — refusing to rewrite it`,
+      reason: 'the active batch PR heads master — refusing to rewrite the default branch',
+    };
+  }
+  if (pr.baseRefName !== undefined && pr.headRefName === pr.baseRefName) {
+    return {
+      ok: false,
+      reason: `the active batch PR heads its own base (${pr.baseRefName}) — refusing`,
     };
   }
   return { ok: true, branch: pr.headRefName };
@@ -451,6 +483,7 @@ module.exports = {
   stableKey,
   parseLegacyIssueProposal,
   parseProposalComment,
+  parsePrHeadInfo,
   groupProposals,
   routeCaseAmbiguous,
   computePatchedVenues,

@@ -8,6 +8,7 @@ import {
   groupProposals,
   isSatisfiedByBaseline,
   parseLegacyIssueProposal,
+  parsePrHeadInfo,
   parseProposalComment,
   routeCaseAmbiguous,
   stableKey,
@@ -277,10 +278,55 @@ describe('batchPrPushTarget', () => {
     ).toMatchObject({ ok: false });
   });
 
-  it('refuses a head branch that would rewrite the base', () => {
+  it('refuses master as the head regardless of the base', () => {
+    // A mislabeled PR must never become a force-push target for the default
+    // branch — even when the base is something else (eg. a release branch).
     expect(
-      batchPrPushTarget({ headRefName: 'master', isCrossRepository: false, baseRefName: 'master' }),
+      batchPrPushTarget({
+        headRefName: 'master',
+        isCrossRepository: false,
+        baseRefName: 'release',
+      }),
     ).toMatchObject({ ok: false });
+    expect(batchPrPushTarget({ headRefName: 'master', isCrossRepository: false })).toMatchObject({
+      ok: false,
+    });
+  });
+
+  it('refuses a head branch that equals its base', () => {
+    expect(
+      batchPrPushTarget({
+        headRefName: 'release',
+        isCrossRepository: false,
+        baseRefName: 'release',
+      }),
+    ).toMatchObject({ ok: false });
+  });
+});
+
+describe('parsePrHeadInfo', () => {
+  it('parses the single object gh pr view --json prints', () => {
+    const info = parsePrHeadInfo(
+      '{"headRefName":"venue-batch/next","isCrossRepository":false,"baseRefName":"master"}',
+    );
+    expect(info).toEqual({
+      headRefName: 'venue-batch/next',
+      isCrossRepository: false,
+      baseRefName: 'master',
+    });
+  });
+
+  it('also accepts the array shape (gh pr list --json)', () => {
+    const info = parsePrHeadInfo(
+      '[{"headRefName":"venue-batch/next","isCrossRepository":true,"baseRefName":"master"}]',
+    );
+    expect(info).toMatchObject({ headRefName: 'venue-batch/next', isCrossRepository: true });
+  });
+
+  it('returns null for unusable payloads', () => {
+    expect(parsePrHeadInfo('not json')).toBeNull();
+    expect(parsePrHeadInfo('null')).toBeNull();
+    expect(parsePrHeadInfo('"master"')).toBeNull();
   });
 });
 

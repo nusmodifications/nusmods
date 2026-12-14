@@ -14,6 +14,8 @@ type Call = { url: string; method: string; body?: string };
 function createFetchMock(
   options: {
     activePrs?: { number: number; pull_request: unknown }[];
+    /** Batch PRs visible with state=all (GET scans closed/merged ones too). */
+    allActivePrs?: { number: number; pull_request: unknown }[];
     queueIssues?: { number: number }[];
     comments?: Record<
       number,
@@ -35,6 +37,11 @@ function createFetchMock(
 
     if (method === 'GET') {
       if (url.includes('labels=venue-batch-active')) {
+        // POST reads state=open; the GET scan reads state=all — a mock that
+        // ignored the state would not catch a scope regression.
+        if (url.includes('state=all')) {
+          return json(options.allActivePrs ?? options.activePrs ?? []);
+        }
         return json(options.activePrs ?? []);
       }
       if (url.includes('labels=venue-batch-queue')) {
@@ -203,19 +210,21 @@ describe('getVenueProposals', () => {
   });
 
   it('lists open proposals for the requested venue', async () => {
-    const proposalBody = `${PROPOSAL_MARKER}\n\n\`\`\`json\n${JSON.stringify({
-      'COM1-B108': { floor: 3 },
-    })}\n\`\`\`\n`;
-    const { mock } = createFetchMock({
+    const proposalBody = (patch: object) =>
+      `${PROPOSAL_MARKER}\n\n\`\`\`json\n${JSON.stringify({ 'COM1-B108': patch })}\n\`\`\`\n`;
+    const { mock, calls } = createFetchMock({
       activePrs: [{ number: 55, pull_request: {} }],
       comments: {
         55: [
           {
-            body: proposalBody,
+            body: proposalBody({ floor: 3 }),
             user: { login: 'alice' },
             author_association: 'MEMBER',
             html_url: 'https://github.com/nusmodifications/nusmods/pull/55#issuecomment-1',
           },
+          // Already reflected in venues.json (COM1-B108 floor is -1): not a
+          // pending proposal, must not be listed.
+          { body: proposalBody({ floor: -1 }), user: { login: 'stale' } },
           { body: 'unrelated chat', user: { login: 'bob' } },
         ],
       },
@@ -238,6 +247,13 @@ describe('getVenueProposals', () => {
         },
       ],
     });
+    // The scan reads batch PRs in ANY state (carry-forward scope), not just
+    // the open ones.
+    expect(
+      calls.some(
+        (call) => call.url.includes('labels=venue-batch-active') && call.url.includes('state=all'),
+      ),
+    ).toBe(true);
   });
 
   it('requires a venue parameter', async () => {
@@ -250,7 +266,7 @@ describe('getVenueProposals', () => {
     expect(res.statusCode).toBe(400);
   });
 
-  it('serves repeated lookups from the short-lived cache', async () => {
+  it('serves every venue from one bounded corpus scan', async () => {
     const proposalBody = `${PROPOSAL_MARKER}\n\n\`\`\`json\n${JSON.stringify({
       'COM1-B108': { floor: 3 },
     })}\n\`\`\`\n`;
@@ -265,11 +281,12 @@ describe('getVenueProposals', () => {
 
     const first = mockRes();
     await getVenueProposals({ query: { venue: 'COM1-B108' } } as never, first as never);
+    // A different venue entirely: the corpus cache serves it without a new
+    // GitHub scan (one scan per TTL covers every venue).
     const second = mockRes();
-    // Same venue, different casing: canonicalised to the same cache key.
-    await getVenueProposals({ query: { venue: 'com1-b108' } } as never, second as never);
+    await getVenueProposals({ query: { venue: 'E5-01' } } as never, second as never);
 
-    expect(second.body).toEqual(first.body);
+    expect(second.statusCode).toBe(200);
     // Only the first request fanned out to GitHub's label endpoints.
     const labelLookups = calls.filter((call) => call.url.includes('labels='));
     expect(labelLookups).toHaveLength(2);

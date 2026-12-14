@@ -40,6 +40,7 @@ const path = require('path');
 const {
   parseLegacyIssueProposal,
   parseProposalComment,
+  parsePrHeadInfo,
   groupProposals,
   routeCaseAmbiguous,
   computePatchedVenues,
@@ -245,7 +246,7 @@ async function refresh() {
     console.error(`⚠ contested, not applied: ${canonical}`);
   }
   console.log(`review index written to ${INDEX_PATH}`);
-  return { grouped, patched, newKeys, incomplete, legacy, resolvedCandidates };
+  return { venues, grouped, patched, newKeys, incomplete, legacy, resolvedCandidates };
 }
 
 function assertBatchFilesClean() {
@@ -333,7 +334,10 @@ function activePrHead(prNumber) {
     ['pr', 'view', String(prNumber), '--json', 'headRefName,isCrossRepository,baseRefName'],
     { cwd: REPO_ROOT, encoding: 'utf-8' },
   ).trim();
-  const [info] = JSON.parse(json);
+  const info = parsePrHeadInfo(json);
+  if (info === null || typeof info.headRefName !== 'string' || info.headRefName === '') {
+    throw new Error(`gh pr view #${prNumber} returned no usable head info`);
+  }
   return info;
 }
 
@@ -345,11 +349,13 @@ function activePrHead(prNumber) {
  * never resurface after a later correction supersedes it and silently
  * revert that one. Failures warn and are retried on the next open.
  *
- * The comment is re-fetched immediately before the PATCH: the body captured
- * at scan time may be minutes stale (the author could have edited it since),
- * and PATCH replaces the whole body.
+ * The comment is re-fetched immediately before the PATCH, and the FRESH
+ * body is re-parsed against the baseline: between scan and mark (minutes
+ * apart, across a push and a PR edit) the author may have edited the
+ * comment into a different proposal — that edit must stay pending, not be
+ * stamped resolved. Only content still matching the baseline is marked.
  */
-async function markResolved(resolvedCandidates) {
+async function markResolved(resolvedCandidates, venues) {
   let failures = 0;
   for (const { id } of resolvedCandidates) {
     if (typeof id !== 'number') {
@@ -358,6 +364,11 @@ async function markResolved(resolvedCandidates) {
     try {
       const fresh = await gh(`/issues/comments/${id}`);
       if (typeof fresh.body !== 'string' || fresh.body.includes(PROPOSAL_RESOLVED_MARKER)) {
+        continue;
+      }
+      const reparsed = parseProposalComment(fresh);
+      if (reparsed === null || !isSatisfiedByBaseline(reparsed, venues)) {
+        // Edited since the scan (or no longer a proposal): leave it pending.
         continue;
       }
       await gh(`/issues/comments/${id}`, {
@@ -396,7 +407,7 @@ async function openInner() {
     stdio: 'inherit',
   });
 
-  const { grouped, legacy, incomplete, resolvedCandidates } = await refresh();
+  const { venues: baseline, grouped, legacy, incomplete, resolvedCandidates } = await refresh();
   execFileSync('git', ['add', VENUES_REL_PATH, OPTIMISER_REL_PATH], {
     cwd: REPO_ROOT,
     stdio: 'inherit',
@@ -426,7 +437,7 @@ async function openInner() {
   const hasReviewContent = grouped.contested.size > 0 || incomplete.length > 0 || legacy.length > 0;
   if (!hasStagedChanges && !active && !hasReviewContent) {
     console.log('Nothing to batch and no active PR — nothing to open.');
-    await markResolved(resolvedCandidates);
+    await markResolved(resolvedCandidates, baseline);
     return;
   }
 
@@ -513,7 +524,7 @@ async function openInner() {
     }
   }
 
-  await markResolved(resolvedCandidates);
+  await markResolved(resolvedCandidates, baseline);
 }
 
 const mode = process.argv[2] ?? 'refresh';
