@@ -12,7 +12,7 @@ function createFetchMock(
     queueIssues?: { number: number }[];
     comments?: Record<
       number,
-      { body: string; user?: { login?: string }; author_association?: string }[]
+      { body: string; user?: { login?: string }; author_association?: string; html_url?: string }[]
     >;
     createdIssueNumber?: number;
   } = {},
@@ -176,7 +176,12 @@ describe('getVenueProposals', () => {
       activePrs: [{ number: 55, pull_request: {} }],
       comments: {
         55: [
-          { body: proposalBody, user: { login: 'alice' }, author_association: 'MEMBER' },
+          {
+            body: proposalBody,
+            user: { login: 'alice' },
+            author_association: 'MEMBER',
+            html_url: 'https://github.com/nusmodifications/nusmods/pull/55#issuecomment-1',
+          },
           { body: 'unrelated chat', user: { login: 'bob' } },
         ],
       },
@@ -195,6 +200,7 @@ describe('getVenueProposals', () => {
           patch: { floor: 3 },
           author: 'alice',
           association: 'MEMBER',
+          url: 'https://github.com/nusmodifications/nusmods/pull/55#issuecomment-1',
         },
       ],
     });

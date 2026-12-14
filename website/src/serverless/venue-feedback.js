@@ -161,6 +161,7 @@ async function getVenueProposals(req, res) {
       patch: proposal.patch,
       author: proposal.source.login ?? null,
       association: proposal.source.association ?? null,
+      url: proposal.source.url ?? null,
     }));
 
   res.json({ proposals });

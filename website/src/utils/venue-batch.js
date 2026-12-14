@@ -52,7 +52,7 @@ function getCodeBlock(text) {
  * object (`{"COM1-B108": {...}}`), unlike the issue-body format which omits
  * the outer braces.
  * @param {unknown} comment
- * @returns {{ venue: string, patch: object, source: { login?: string, association?: string } }|null}
+ * @returns {{ venue: string, patch: object, source: { login?: string, association?: string, url?: string } }|null}
  */
 function parseProposalComment(comment) {
   if (typeof comment !== 'object' || comment === null) {
@@ -81,6 +81,7 @@ function parseProposalComment(comment) {
     source: {
       login: comment.user?.login,
       association: comment.author_association,
+      url: comment.html_url,
     },
   };
 }

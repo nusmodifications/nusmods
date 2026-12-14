@@ -40,6 +40,12 @@ type Props = {
   onBack?: () => void;
 };
 
+type ProposalLink = {
+  author: string | null;
+  patch: Record<string, unknown>;
+  url: string;
+};
+
 type State = {
   // Form data
   reporterEmail: string;
@@ -47,6 +53,9 @@ type State = {
   floor: number;
   // The pin the user placed; null until they place one explicitly.
   location: LatLngTuple | null;
+
+  // Open proposals for this venue; null until loaded or on failure.
+  proposals: ProposalLink[] | null;
 
   // Form state
   submitting: boolean;
@@ -101,12 +110,20 @@ export default class ImproveVenueForm extends React.PureComponent<Props, State> 
         : wellKnownLocations['Central Library'],
       reporterEmail: '',
       location: null,
+      proposals: null,
       submitting: false,
       submitted: false,
       isMapExpanded: false,
       promptUpdateMap: false,
       ...locationInfo,
     };
+  }
+
+  override componentDidMount() {
+    axios
+      .get(`${config.venueFeedbackApi}?venue=${encodeURIComponent(this.props.venue)}`)
+      .then((res) => this.setState({ proposals: res.data?.proposals ?? null }))
+      .catch(() => this.setState({ proposals: null }));
   }
 
   onSubmit = (evt: React.SyntheticEvent<HTMLFormElement>) => {
@@ -335,6 +352,21 @@ export default class ImproveVenueForm extends React.PureComponent<Props, State> 
           <p className={styles.fullscreenTip}>
             Tip: Open the map in fullscreen to easily edit the location
           </p>
+        )}
+
+        {this.state.proposals && this.state.proposals.length > 0 && (
+          <div className={classnames(styles.proposals, 'col-sm-12')}>
+            <p className={styles.proposalsTitle}>Existing proposals for this venue:</p>
+            <ul className={styles.proposalsList}>
+              {this.state.proposals.map((proposal) => (
+                <li key={proposal.url}>
+                  <a href={proposal.url} rel="noreferrer">
+                    @{proposal.author ?? 'anonymous'}: {JSON.stringify(proposal.patch)}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </div>
         )}
 
         <div className={classnames(styles.actions, 'col-sm-12')}>

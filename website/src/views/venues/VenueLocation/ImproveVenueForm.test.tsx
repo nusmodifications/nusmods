@@ -26,10 +26,38 @@ function getInstructions(container: HTMLElement): Element {
 describe('ImproveVenueForm', () => {
   beforeEach(() => {
     vi.spyOn(axios, 'post').mockResolvedValue({} as never);
+    vi.spyOn(axios, 'get').mockResolvedValue({ data: { proposals: [] } } as never);
   });
 
   afterEach(() => {
     vi.restoreAllMocks();
+  });
+
+  it('lists existing proposals for the venue', async () => {
+    vi.spyOn(axios, 'get').mockResolvedValue({
+      data: {
+        proposals: [
+          { author: 'alice', patch: { floor: 3 }, url: 'https://github.com/x#issuecomment-1' },
+        ],
+      },
+    } as never);
+
+    render(<ImproveVenueForm venue="COM1-B108" />);
+
+    await waitFor(() => expect(screen.getByText(/@alice/)).toBeInTheDocument());
+    expect(screen.getByRole('link', { name: /@alice/ })).toHaveAttribute(
+      'href',
+      'https://github.com/x#issuecomment-1',
+    );
+  });
+
+  it('renders no proposal list when the fetch fails', async () => {
+    vi.spyOn(axios, 'get').mockRejectedValue(new Error('boom'));
+
+    const { container } = render(<ImproveVenueForm venue="COM1-B108" />);
+
+    await waitFor(() => expect(screen.queryByText(/Existing proposals/)).not.toBeInTheDocument());
+    expect(getForm(container)).toBeInTheDocument();
   });
 
   it('starts without a pin and asks the user to place one', () => {
