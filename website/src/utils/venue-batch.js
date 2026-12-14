@@ -378,6 +378,72 @@ function buildBodyIndex(grouped, venues, extras = {}) {
   return lines.join('\n');
 }
 
+/**
+ * Staged file names that are NOT batch data files. `open` refuses to commit
+ * when this is non-empty, so unrelated staged work can never ride into the
+ * public batch branch. Pure so the guarantee is unit-testable.
+ * @param {string[]} staged repo-relative paths currently staged
+ * @param {string[]} allowed the only paths a batch commit may contain
+ * @returns {string[]} the unexpected paths
+ */
+function unexpectedStagedFiles(staged, allowed) {
+  return staged.filter((file) => !allowed.includes(file));
+}
+
+/**
+ * Decides whether the active batch PR's head branch is safe to force-push
+ * from this repo: same-repo PRs only, and never a branch that would rewrite
+ * master. A fork PR's branch lives in the fork — pushing it to origin would
+ * silently miss the PR (or worse, target a same-named origin branch). Pure
+ * so the guard is unit-testable.
+ * @param {{ headRefName: string, isCrossRepository: boolean, baseRefName?: string }} pr
+ * @returns {{ ok: true, branch: string } | { ok: false, reason: string }}
+ */
+function batchPrPushTarget(pr) {
+  if (pr.isCrossRepository) {
+    return {
+      ok: false,
+      reason: 'the active batch PR comes from a fork — close it and run open again',
+    };
+  }
+  if (pr.headRefName === (pr.baseRefName ?? 'master')) {
+    return {
+      ok: false,
+      reason: `the active batch PR targets ${pr.headRefName} — refusing to rewrite it`,
+    };
+  }
+  return { ok: true, branch: pr.headRefName };
+}
+
+/**
+ * True when the proposal's patch is already fully present in the venues data
+ * (eg. a queued correction that was merged by hand in the meantime). Such
+ * proposals never apply, never contest, and are hidden from the form's
+ * existing-proposal list; `open` marks their comments resolved. Exact key
+ * first, mirroring canonicalVenueCode: a case-variant duplicate must not be
+ * judged against the wrong twin. Shared by the batch script and the intake
+ * endpoint so the two agree on what is already done.
+ * @param {{ venue: string, patch: Record<string, unknown> }} proposal
+ * @param {Record<string, any>} venues
+ * @returns {boolean}
+ */
+function isSatisfiedByBaseline(proposal, venues) {
+  const key =
+    venues[proposal.venue] !== undefined
+      ? proposal.venue
+      : Object.keys(venues).find((venue) => venue.toLowerCase() === proposal.venue.toLowerCase());
+  if (key === undefined) {
+    return false; // Unknown venue: the proposal would add it, never a no-op.
+  }
+  const existing = venues[key];
+  return Object.entries(proposal.patch).every(([field, value]) => {
+    if (field === 'location') {
+      return existing.location?.x === value.x && existing.location?.y === value.y;
+    }
+    return existing[field] === value;
+  });
+}
+
 module.exports = {
   PROPOSAL_MARKER,
   PROPOSAL_RESOLVED_MARKER,
@@ -389,4 +455,7 @@ module.exports = {
   routeCaseAmbiguous,
   computePatchedVenues,
   buildBodyIndex,
+  unexpectedStagedFiles,
+  batchPrPushTarget,
+  isSatisfiedByBaseline,
 };

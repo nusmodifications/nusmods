@@ -13,7 +13,11 @@
  */
 
 const { canonicalVenueCode, validateSubmission } = require('../utils/venue-patch.js');
-const { PROPOSAL_MARKER, parseProposalComment } = require('../utils/venue-batch.js');
+const {
+  PROPOSAL_MARKER,
+  isSatisfiedByBaseline,
+  parseProposalComment,
+} = require('../utils/venue-batch.js');
 const venuesJson = require('../data/venues.json');
 
 const REPO = 'nusmodifications/nusmods';
@@ -82,6 +86,19 @@ async function ghPaginated(pathname) {
 async function findActiveBatchPr() {
   const issues = await ghPaginated(`/issues?labels=${encodeURIComponent(ACTIVE_LABEL)}&state=open`);
   return issues.find((issue) => issue.pull_request) ?? null;
+}
+
+// The form's proposal list scans the same scope the batch flow carries
+// forward over (recent batch PRs in any state), so a proposal still pending
+// on a closed predecessor is visible to reporters instead of being
+// re-submitted. The 30s corpus cache amortises the extra reads.
+const MAX_BATCH_PRS_SCANNED = 10;
+async function findBatchPrs() {
+  const issues = await ghPaginated(`/issues?labels=${encodeURIComponent(ACTIVE_LABEL)}&state=all`);
+  return issues
+    .filter((issue) => issue.pull_request)
+    .sort((a, b) => b.number - a.number)
+    .slice(0, MAX_BATCH_PRS_SCANNED);
 }
 
 async function findQueueIssue() {
@@ -181,9 +198,12 @@ async function getVenueProposals(req, res) {
 
   if (!proposalCorpus || proposalCorpus.expiresAt <= Date.now()) {
     const sources = [];
-    const active = await findActiveBatchPr();
-    if (active) {
-      sources.push(...(await ghPaginated(`/issues/${active.number}/comments`)));
+    // Scan the same scope the batch flow carries forward over (recent batch
+    // PRs in any state), so a proposal still pending on a closed predecessor
+    // is visible to reporters instead of being re-submitted. The 30s corpus
+    // cache amortises the extra reads.
+    for (const pr of await findBatchPrs()) {
+      sources.push(...(await ghPaginated(`/issues/${pr.number}/comments`)));
     }
     const queue = await ghPaginated(`/issues?labels=${encodeURIComponent(QUEUE_LABEL)}&state=open`);
     // Bound the fan-out per scan; several open queue issues at once means
@@ -197,7 +217,12 @@ async function getVenueProposals(req, res) {
     }
 
     proposalCorpus = {
-      parsed: sources.map(parseProposalComment).filter((proposal) => proposal !== null),
+      parsed: sources
+        .map(parseProposalComment)
+        .filter((proposal) => proposal !== null)
+        // Already reflected in venues.json: not an "existing proposal" the
+        // reporter needs to see (same rule the batch script applies).
+        .filter((proposal) => !isSatisfiedByBaseline(proposal, venuesJson)),
       expiresAt: Date.now() + PROPOSAL_CACHE_TTL_MS,
     };
   }

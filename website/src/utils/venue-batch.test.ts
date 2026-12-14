@@ -2,13 +2,16 @@ import { describe, expect, it } from 'vitest';
 
 import {
   PROPOSAL_MARKER,
+  batchPrPushTarget,
   buildBodyIndex,
   computePatchedVenues,
   groupProposals,
+  isSatisfiedByBaseline,
   parseLegacyIssueProposal,
   parseProposalComment,
   routeCaseAmbiguous,
   stableKey,
+  unexpectedStagedFiles,
 } from './venue-batch';
 
 const proposalComment = (venue: string, patch: object, login = 'reporter') => ({
@@ -240,6 +243,68 @@ describe('stableKey', () => {
     expect(stableKey({ x: 1, y: 2 })).toBe(stableKey({ y: 2, x: 1 }));
     expect(stableKey({ a: { b: 1, c: 2 } })).toBe(stableKey({ a: { c: 2, b: 1 } }));
     expect(stableKey({ x: 1 })).not.toBe(stableKey({ x: 2 }));
+  });
+});
+
+describe('unexpectedStagedFiles', () => {
+  it('flags every staged file outside the batch data set', () => {
+    const allowed = [
+      'website/src/data/venues.json',
+      'website/api/optimiser/_constants/venues.json',
+    ];
+    expect(unexpectedStagedFiles([...allowed], allowed)).toEqual([]);
+    expect(unexpectedStagedFiles([], allowed)).toEqual([]);
+    expect(unexpectedStagedFiles([...allowed, 'website/src/secrets.json'], allowed)).toEqual([
+      'website/src/secrets.json',
+    ]);
+    // Quoted/special-character paths never match the allowed set → refused.
+    expect(unexpectedStagedFiles(['"weird\\\\path.json"'], allowed)).toEqual([
+      '"weird\\\\path.json"',
+    ]);
+  });
+});
+
+describe('batchPrPushTarget', () => {
+  it('accepts the same-repo head branch', () => {
+    expect(
+      batchPrPushTarget({ headRefName: 'venue-batch/next', isCrossRepository: false }),
+    ).toEqual({ ok: true, branch: 'venue-batch/next' });
+  });
+
+  it('refuses fork PRs — their branch does not live in origin', () => {
+    expect(
+      batchPrPushTarget({ headRefName: 'venue-batch/next', isCrossRepository: true }),
+    ).toMatchObject({ ok: false });
+  });
+
+  it('refuses a head branch that would rewrite the base', () => {
+    expect(
+      batchPrPushTarget({ headRefName: 'master', isCrossRepository: false, baseRefName: 'master' }),
+    ).toMatchObject({ ok: false });
+  });
+});
+
+describe('isSatisfiedByBaseline', () => {
+  const venues = {
+    'COM1-B108': { roomName: 'Lab', floor: 2, location: { x: 103.77, y: 1.29, z: 5 } },
+  };
+
+  it('is true only when every patched field already matches', () => {
+    expect(isSatisfiedByBaseline({ venue: 'COM1-B108', patch: { floor: 2 } }, venues)).toBe(true);
+    expect(
+      isSatisfiedByBaseline(
+        { venue: 'COM1-B108', patch: { location: { x: 103.77, y: 1.29 } } },
+        venues,
+      ),
+    ).toBe(true);
+    expect(isSatisfiedByBaseline({ venue: 'COM1-B108', patch: { floor: 3 } }, venues)).toBe(false);
+    expect(isSatisfiedByBaseline({ venue: 'NEW-1', patch: { roomName: 'N' } }, venues)).toBe(false);
+  });
+
+  it('prefers an exact venue key over case variants', () => {
+    const dupes = { i3: { floor: 1 }, I3: { floor: 2 } };
+    expect(isSatisfiedByBaseline({ venue: 'I3', patch: { floor: 2 } }, dupes)).toBe(true);
+    expect(isSatisfiedByBaseline({ venue: 'I3', patch: { floor: 1 } }, dupes)).toBe(false);
   });
 });
 

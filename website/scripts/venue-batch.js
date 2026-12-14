@@ -22,10 +22,13 @@
  * so repeated runs are idempotent and a contest appearing between runs
  * cannot leave a stale patch behind.
  *
- * Prerequisites: GITHUB_TOKEN (GitHub API), and git credentials that can
- * push to the repo (gh honors GITHUB_TOKEN; git push uses your git
- * credential helper / remote auth). The venue-batch-active and
- * venue-batch-queue labels are created idempotently on `open`.
+ * Prerequisites: GITHUB_TOKEN (GitHub API) with permission to edit issue
+ * comments — marking resolved proposals PATCHes other users' comments; if
+ * the token cannot, markers fail with a warning and the satisfied-filter
+ * still protects the data. Git credentials must be able to push (gh honors
+ * GITHUB_TOKEN; git push uses your git credential helper / remote auth).
+ * The venue-batch-active and venue-batch-queue labels are created
+ * idempotently on `open`.
  *
  * Usage: node scripts/venue-batch.js refresh|open   (any cwd)
  */
@@ -41,6 +44,9 @@ const {
   routeCaseAmbiguous,
   computePatchedVenues,
   buildBodyIndex,
+  unexpectedStagedFiles,
+  batchPrPushTarget,
+  isSatisfiedByBaseline,
   PROPOSAL_RESOLVED_MARKER,
 } = require('../src/utils/venue-batch.js');
 
@@ -149,31 +155,8 @@ async function findQueueIssues() {
   return issues.filter(isPullRequestless).sort((a, b) => a.number - b.number);
 }
 
-/**
- * True when the proposal's patch is already fully present in the baseline
- * (eg. a queued correction that was merged by hand in the meantime). Such
- * proposals are dropped before contest detection, so a merged correction can
- * never falsely contest a later one — and `open` marks them resolved so a
- * later change to the venue can never make them eligible again.
- */
-function isSatisfiedByBaseline(proposal, venues) {
-  // Exact key first, mirroring canonicalVenueCode: a case-variant duplicate
-  // must not be judged against the wrong twin.
-  const key =
-    venues[proposal.venue] !== undefined
-      ? proposal.venue
-      : Object.keys(venues).find((venue) => venue.toLowerCase() === proposal.venue.toLowerCase());
-  if (key === undefined) {
-    return false; // Unknown venue: the proposal would add it, never a no-op.
-  }
-  const existing = venues[key];
-  return Object.entries(proposal.patch).every(([field, value]) => {
-    if (field === 'location') {
-      return existing.location?.x === value.x && existing.location?.y === value.y;
-    }
-    return existing[field] === value;
-  });
-}
+// isSatisfiedByBaseline lives in venue-batch.js, shared with the intake
+// endpoint so both agree on what is already reflected in venues.json.
 
 async function collectProposals(venues) {
   const batchPrs = await findBatchPrs();
@@ -340,15 +323,18 @@ async function open() {
 }
 
 /**
- * The head branch of a PR: the active batch PR may have been opened on a
- * different branch by hand, and updates must go to the branch it watches.
+ * The active batch PR's head info: the PR may have been opened on a
+ * different branch by hand, and updates must go to the branch it watches —
+ * but only when that branch lives in this repo (see batchPrPushTarget).
  */
-function headRefOf(prNumber) {
-  return execFileSync(
+function activePrHead(prNumber) {
+  const json = execFileSync(
     'gh',
-    ['pr', 'view', String(prNumber), '--json', 'headRefName', '-q', '.headRefName'],
+    ['pr', 'view', String(prNumber), '--json', 'headRefName,isCrossRepository,baseRefName'],
     { cwd: REPO_ROOT, encoding: 'utf-8' },
   ).trim();
+  const [info] = JSON.parse(json);
+  return info;
 }
 
 /**
@@ -358,21 +344,25 @@ function headRefOf(prNumber) {
  * durable: once venues.json already carries a correction, the proposal can
  * never resurface after a later correction supersedes it and silently
  * revert that one. Failures warn and are retried on the next open.
+ *
+ * The comment is re-fetched immediately before the PATCH: the body captured
+ * at scan time may be minutes stale (the author could have edited it since),
+ * and PATCH replaces the whole body.
  */
 async function markResolved(resolvedCandidates) {
   let failures = 0;
-  for (const { id, body } of resolvedCandidates) {
-    if (
-      typeof id !== 'number' ||
-      typeof body !== 'string' ||
-      body.includes(PROPOSAL_RESOLVED_MARKER)
-    ) {
+  for (const { id } of resolvedCandidates) {
+    if (typeof id !== 'number') {
       continue;
     }
     try {
+      const fresh = await gh(`/issues/comments/${id}`);
+      if (typeof fresh.body !== 'string' || fresh.body.includes(PROPOSAL_RESOLVED_MARKER)) {
+        continue;
+      }
       await gh(`/issues/comments/${id}`, {
         method: 'PATCH',
-        body: JSON.stringify({ body: `${body}\n\n${PROPOSAL_RESOLVED_MARKER}` }),
+        body: JSON.stringify({ body: `${fresh.body}\n\n${PROPOSAL_RESOLVED_MARKER}` }),
       });
     } catch (err) {
       failures += 1;
@@ -380,15 +370,27 @@ async function markResolved(resolvedCandidates) {
     }
   }
   if (failures > 0) {
-    console.error(`⚠ ${failures} resolution marker(s) failed; retried on the next open`);
+    console.error(
+      `⚠ ${failures} resolution marker(s) failed; retried on the next open. ` +
+        "If this is a 403, GITHUB_TOKEN cannot edit other users' comments — " +
+        'the satisfied-filter still protects the data meanwhile.',
+    );
   }
 }
 
 async function openInner() {
   const active = await findActiveBatchPr();
   // Update the active PR's own branch when one exists; otherwise use the
-  // fixed rollover branch.
-  const branch = active ? headRefOf(active.number) : BATCH_BRANCH;
+  // fixed rollover branch. Fork PRs and master-targeting PRs are refused:
+  // force-pushing their names to origin would miss the PR or rewrite master.
+  let branch = BATCH_BRANCH;
+  if (active) {
+    const target = batchPrPushTarget(activePrHead(active.number));
+    if (!target.ok) {
+      throw new Error(`active batch PR #${active.number}: ${target.reason}`);
+    }
+    branch = target.branch;
+  }
   execFileSync('git', ['checkout', '-B', branch, 'origin/master'], {
     cwd: REPO_ROOT,
     stdio: 'inherit',
@@ -410,9 +412,7 @@ async function openInner() {
     .trim()
     .split('\n')
     .filter(Boolean);
-  const unexpected = staged.filter(
-    (file) => file !== VENUES_REL_PATH && file !== OPTIMISER_REL_PATH,
-  );
+  const unexpected = unexpectedStagedFiles(staged, [VENUES_REL_PATH, OPTIMISER_REL_PATH]);
   if (unexpected.length > 0) {
     throw new Error(
       `refusing to continue: the index holds files other than the batch data files:\n${unexpected.join('\n')}`,
