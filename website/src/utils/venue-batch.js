@@ -476,6 +476,30 @@ function isSatisfiedByBaseline(proposal, venues) {
   });
 }
 
+/**
+ * Decides what `open` does with a re-fetched comment when marking resolved
+ * proposals: stamp only when the CURRENT body is still a valid proposal AND
+ * still fully satisfied by the baseline. An author's edit between scan and
+ * mark (the comment no longer parses, lost its marker, or now proposes
+ * something else) yields "skip" — the proposal stays pending. Pure, so the
+ * orchestration's safety rules are unit-testable; the caller does the GET
+ * and PATCH around it.
+ * @param {{ body?: unknown }|null} freshComment the comment as just fetched
+ * @param {Record<string, any>} venues baseline venues.json contents
+ * @returns {{ action: 'stamp', body: string } | { action: 'skip' }}
+ */
+function resolutionDecision(freshComment, venues) {
+  const body = freshComment?.body;
+  if (typeof body !== 'string' || body.includes(PROPOSAL_RESOLVED_MARKER)) {
+    return { action: 'skip' };
+  }
+  const parsed = parseProposalComment(freshComment);
+  if (parsed === null || !isSatisfiedByBaseline(parsed, venues)) {
+    return { action: 'skip' };
+  }
+  return { action: 'stamp', body };
+}
+
 module.exports = {
   PROPOSAL_MARKER,
   PROPOSAL_RESOLVED_MARKER,
@@ -491,4 +515,5 @@ module.exports = {
   unexpectedStagedFiles,
   batchPrPushTarget,
   isSatisfiedByBaseline,
+  resolutionDecision,
 };

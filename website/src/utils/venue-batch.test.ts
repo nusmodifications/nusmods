@@ -10,6 +10,7 @@ import {
   parseLegacyIssueProposal,
   parsePrHeadInfo,
   parseProposalComment,
+  resolutionDecision,
   routeCaseAmbiguous,
   stableKey,
   unexpectedStagedFiles,
@@ -327,6 +328,32 @@ describe('parsePrHeadInfo', () => {
     expect(parsePrHeadInfo('not json')).toBeNull();
     expect(parsePrHeadInfo('null')).toBeNull();
     expect(parsePrHeadInfo('"master"')).toBeNull();
+  });
+});
+
+describe('resolutionDecision', () => {
+  const venues = { 'COM1-B108': { roomName: 'Lab', floor: 2 } };
+  const proposal = (patch: object, extra = '') => ({
+    body: `${PROPOSAL_MARKER}\n\n\`\`\`json\n${JSON.stringify({ 'COM1-B108': patch })}\n\`\`\`\n${extra}`,
+  });
+
+  it('stamps when the fresh comment still matches the baseline', () => {
+    const fresh = proposal({ floor: 2 });
+    expect(resolutionDecision(fresh, venues)).toEqual({ action: 'stamp', body: fresh.body });
+  });
+
+  it('skips an edit that changed the proposal away from the baseline', () => {
+    // Scanned as floor 2 (satisfied), edited to floor 5 before the mark ran.
+    expect(resolutionDecision(proposal({ floor: 5 }), venues)).toEqual({ action: 'skip' });
+  });
+
+  it('skips already-marked and non-proposal comments', () => {
+    expect(
+      resolutionDecision(proposal({ floor: 2 }, '\n<!-- venue-proposal-resolved -->'), venues),
+    ).toEqual({ action: 'skip' });
+    expect(resolutionDecision({ body: 'just chat' }, venues)).toEqual({ action: 'skip' });
+    expect(resolutionDecision(null, venues)).toEqual({ action: 'skip' });
+    expect(resolutionDecision({ body: 42 }, venues)).toEqual({ action: 'skip' });
   });
 });
 

@@ -41,6 +41,7 @@ const {
   parseLegacyIssueProposal,
   parseProposalComment,
   parsePrHeadInfo,
+  resolutionDecision,
   groupProposals,
   routeCaseAmbiguous,
   computePatchedVenues,
@@ -349,11 +350,10 @@ function activePrHead(prNumber) {
  * never resurface after a later correction supersedes it and silently
  * revert that one. Failures warn and are retried on the next open.
  *
- * The comment is re-fetched immediately before the PATCH, and the FRESH
- * body is re-parsed against the baseline: between scan and mark (minutes
- * apart, across a push and a PR edit) the author may have edited the
- * comment into a different proposal — that edit must stay pending, not be
- * stamped resolved. Only content still matching the baseline is marked.
+ * Each comment is re-fetched immediately before the PATCH and run through
+ * resolutionDecision: between scan and mark (minutes apart, across a push
+ * and a PR edit) the author may have edited the comment into a different
+ * proposal — that edit stays pending, never stamped resolved.
  */
 async function markResolved(resolvedCandidates, venues) {
   let failures = 0;
@@ -363,17 +363,15 @@ async function markResolved(resolvedCandidates, venues) {
     }
     try {
       const fresh = await gh(`/issues/comments/${id}`);
-      if (typeof fresh.body !== 'string' || fresh.body.includes(PROPOSAL_RESOLVED_MARKER)) {
-        continue;
-      }
-      const reparsed = parseProposalComment(fresh);
-      if (reparsed === null || !isSatisfiedByBaseline(reparsed, venues)) {
-        // Edited since the scan (or no longer a proposal): leave it pending.
+      const decision = resolutionDecision(fresh, venues);
+      if (decision.action === 'skip') {
+        // Edited since the scan (or already marked / no longer a proposal):
+        // leave it pending.
         continue;
       }
       await gh(`/issues/comments/${id}`, {
         method: 'PATCH',
-        body: JSON.stringify({ body: `${fresh.body}\n\n${PROPOSAL_RESOLVED_MARKER}` }),
+        body: JSON.stringify({ body: `${decision.body}\n\n${PROPOSAL_RESOLVED_MARKER}` }),
       });
     } catch (err) {
       failures += 1;
