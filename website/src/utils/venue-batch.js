@@ -79,26 +79,36 @@ function getCodeBlock(text) {
 }
 
 /**
- * True when the body carries the resolution marker as a STANDALONE line
- * outside any fenced code block — the shape `open` stamps (appended after
- * the JSON). Checking `includes` on the whole body instead would let a room
- * name containing the marker (validation allows arbitrary printable text)
- * masquerade as resolution metadata and silently swallow the proposal.
+ * True when the body carries the resolution marker: either as a STANDALONE
+ * line outside any fenced code block, or as the final non-empty line
+ * regardless of fence state. The second rule covers `open`'s stamps, which
+ * are always appended last — a hand-authored body with a stray unclosed
+ * fence would otherwise shadow the outside-a-fence check and make the
+ * stamp invisible, so the comment would be re-stamped on every `open` and
+ * never become durably resolved. Checking `includes` on the whole body
+ * instead would be worse: a room name containing the marker (validation
+ * allows arbitrary printable text) would masquerade as resolution and
+ * silently swallow the proposal.
  * @param {string} body
  * @returns {boolean}
  */
 function hasStandaloneResolvedMarker(body) {
   let inCodeBlock = false;
-  for (const line of body.split('\n')) {
-    if (line.indexOf('```') === 0) {
+  let lastNonEmptyLine = '';
+  for (const rawLine of body.split('\n')) {
+    const line = rawLine.trim();
+    if (line !== '') {
+      lastNonEmptyLine = line;
+    }
+    if (rawLine.indexOf('```') === 0) {
       inCodeBlock = !inCodeBlock;
       continue;
     }
-    if (!inCodeBlock && line.trim() === PROPOSAL_RESOLVED_MARKER) {
+    if (!inCodeBlock && line === PROPOSAL_RESOLVED_MARKER) {
       return true;
     }
   }
-  return false;
+  return lastNonEmptyLine === PROPOSAL_RESOLVED_MARKER;
 }
 
 /**

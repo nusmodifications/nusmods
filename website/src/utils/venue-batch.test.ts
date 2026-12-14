@@ -356,6 +356,17 @@ describe('hasStandaloneResolvedMarker', () => {
     expect(hasStandaloneResolvedMarker(`text ${marker} more`)).toBe(false);
     expect(hasStandaloneResolvedMarker('no marker here')).toBe(false);
   });
+
+  it('recognises a stamp shadowed by a stray unclosed fence when it is the last line', () => {
+    // Hand-authored bodies can contain an odd ``` after the JSON; open's
+    // stamp is always appended last, so the final line counts regardless
+    // of fence state — otherwise every open would re-stamp forever.
+    const shadowed = `\`\`\`json\n{"COM1-B108": {"floor": 2}}\n\`\`\`\n\`\`\`\nappended note\n${marker}`;
+    expect(hasStandaloneResolvedMarker(shadowed)).toBe(true);
+    // A field value mentioning the marker is never the final line of an
+    // intake-produced body (JSON.stringify keeps it inside the fence).
+    expect(hasStandaloneResolvedMarker(`\`\`\`json\n{"a": "Lab ${marker}"}\n\`\`\``)).toBe(false);
+  });
 });
 
 describe('resolutionDecision', () => {
