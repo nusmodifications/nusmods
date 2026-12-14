@@ -2,14 +2,11 @@ import { describe, expect, it } from 'vitest';
 
 import {
   canonicalVenueCode,
+  caseVariantDuplicateGroups,
   patchVenueEntry,
   validateProposal,
   validateSubmission,
 } from './venue-patch';
-import {
-  caseVariantDuplicateGroups,
-  latestProposalFrom,
-} from '../../scripts/apply-venue-updates.js';
 
 describe('validateProposal', () => {
   it('accepts a valid single-venue patch', () => {
@@ -111,41 +108,6 @@ describe('canonicalVenueCode', () => {
   });
 });
 
-describe('latestProposalFrom', () => {
-  const block = (venue: string, room: string) =>
-    `**Update proposed:**\n\n\`\`\`json\n"${venue}": { "roomName": "${room}" }\n\`\`\`\n`;
-  const comment = (venue: string, room: string, login = 'reporter') => ({
-    body: block(venue, room),
-    login,
-    association: 'NONE',
-  });
-
-  it('lets the latest valid proposal within an issue win, with provenance', () => {
-    const result = latestProposalFrom(block('COM1-B108', 'A'), [
-      comment('COM1-B108', 'B', 'editor'),
-    ]);
-    expect(result).not.toBe(null);
-    expect(result?.proposal.patch.roomName).toBe('B');
-    expect(result?.source).toEqual({ kind: 'comment', login: 'editor', association: 'NONE' });
-  });
-
-  it('reports body provenance when the body carries the proposal', () => {
-    const result = latestProposalFrom(block('COM1-B108', 'A'), []);
-    expect(result?.source.kind).toBe('body');
-  });
-
-  it('skips invalid blocks without failing the issue', () => {
-    const result = latestProposalFrom('**Current version:**\n\n```json\n{ "junk": true }\n```\n', [
-      comment('COM1-B108', 'A'),
-    ]);
-    expect(result?.proposal.venue).toBe('COM1-B108');
-  });
-
-  it('returns null when nothing parses', () => {
-    expect(latestProposalFrom('no blocks here', [{ body: 'also none', login: 'x' }])).toBe(null);
-  });
-});
-
 describe('validateSubmission', () => {
   const valid = {
     venue: 'COM1-B108',
@@ -177,9 +139,21 @@ describe('validateSubmission', () => {
   });
 
   it('rejects non-integer or out-of-range floors', () => {
-    for (const floor of [51, -11, 2.5, 'B1', null]) {
+    for (const floor of [51, -11, 2.5, 'B1']) {
       expect(validateSubmission({ ...valid, floor }).valid, String(floor)).toBe(false);
     }
+  });
+
+  it('accepts partial submissions and requires at least one field', () => {
+    const floorOnly = validateSubmission({ venue: 'COM1-B108', floor: 3 });
+    expect(floorOnly.valid).toBe(true);
+    if (floorOnly.valid) {
+      expect(floorOnly.submission.roomName).toBeUndefined();
+      expect(floorOnly.submission.floor).toBe(3);
+    }
+
+    expect(validateSubmission({ venue: 'COM1-B108' }).valid).toBe(false);
+    expect(validateSubmission({ venue: 'COM1-B108', floor: null }).valid).toBe(false);
   });
 
   it('rejects latlng outside Singapore', () => {

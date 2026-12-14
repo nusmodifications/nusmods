@@ -88,6 +88,13 @@ describe('proposalCommentBody', () => {
     expect(body).toContain('"x": 103.774');
     expect(body).toContain('openstreetmap.org');
   });
+
+  it('omits location for partial (pin-less) submissions', () => {
+    const body = proposalCommentBody({ venue: 'COM1-B108', roomName: 'Lab 2', floor: 3 });
+    expect(body).not.toContain('openstreetmap.org');
+    expect(body).not.toContain('"location"');
+    expect(body).toContain('"floor": 3');
+  });
 });
 
 describe('postVenueFeedback', () => {

@@ -87,6 +87,49 @@ function parseProposalComment(comment) {
 }
 
 /**
+ * One-off migration parser (#4533 cutover): extracts the proposed venue
+ * object from a legacy `venue data` issue body. Legacy bodies carry fenced
+ * blocks where the LAST one is the proposal (`"VENUE": {...}`, no outer
+ * braces). Kept only so the first batch PR can carry over open corrections;
+ * remove once no legacy issues remain open.
+ * @param {unknown} body
+ * @returns {{ venue: string, patch: object }|null}
+ */
+function parseLegacyIssueProposal(body) {
+  if (typeof body !== 'string') return null;
+  const blocks = [];
+  let currentBlock = '';
+  let inCodeBlock = false;
+  for (const line of body.trim().split('\n')) {
+    if (line.indexOf('```') === 0) {
+      if (inCodeBlock) {
+        inCodeBlock = false;
+        blocks.push(currentBlock.trim());
+        currentBlock = '';
+      } else {
+        inCodeBlock = true;
+      }
+      continue;
+    }
+    if (inCodeBlock) {
+      currentBlock += `${line}\n`;
+    }
+  }
+  const last = blocks[blocks.length - 1];
+  if (!last) return null;
+
+  let parsed;
+  try {
+    parsed = JSON.parse(`{${last}}`);
+  } catch {
+    return null;
+  }
+  const proposal = validateProposal(parsed);
+  if (!proposal.ok) return null;
+  return { venue: proposal.venue, patch: proposal.patch };
+}
+
+/**
  * Groups proposals by canonical venue code and splits them into what may be
  * applied (exactly one distinct patch per venue) and what is contested
  * (more than one distinct patch — maintainer selects, never auto-applied).
@@ -162,9 +205,10 @@ function computePatchedVenues(applied, venues) {
  * link, so the maintainer's verify-against-source pass is one screen.
  * @param {ReturnType<typeof groupProposals>} grouped
  * @param {Record<string, object>} venues
+ * @param {{ venue: string, patch: object, issueNumber: number, issueUrl: string, author?: string }[]} legacy open corrections from the pre-batch flow, carried over for manual review (never applied automatically)
  * @returns {string}
  */
-function buildBodyIndex(grouped, venues) {
+function buildBodyIndex(grouped, venues, legacy = []) {
   const lines = ['## Venue batch review index', ''];
   lines.push(
     'Each proposal below must be verified against NUS sources or an independent',
@@ -198,7 +242,22 @@ function buildBodyIndex(grouped, venues) {
     lines.push('');
   }
 
-  if (!grouped.applied.size && !grouped.contested.size) {
+  if (legacy.length > 0) {
+    lines.push('### Carried over from open venue-data issues (not applied)');
+    lines.push(
+      'These predate the batch flow. Verify against NUS sources; if correct,',
+      're-submit through the venue form or apply manually in review.',
+      '',
+    );
+    for (const entry of legacy) {
+      lines.push(
+        `- ${entry.venue}: ${JSON.stringify(entry.patch)} — [#${entry.issueNumber}](${entry.issueUrl}) by @${entry.author ?? 'unknown'}`,
+      );
+    }
+    lines.push('');
+  }
+
+  if (!grouped.applied.size && !grouped.contested.size && legacy.length === 0) {
     lines.push('_No pending proposals._');
   }
   return lines.join('\n');
@@ -207,6 +266,7 @@ function buildBodyIndex(grouped, venues) {
 module.exports = {
   PROPOSAL_MARKER,
   getCodeBlock,
+  parseLegacyIssueProposal,
   parseProposalComment,
   groupProposals,
   computePatchedVenues,

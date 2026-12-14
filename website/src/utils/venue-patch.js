@@ -2,10 +2,9 @@
  * Shared venue-patch validation and merge logic.
  *
  * Single source of truth for what a venue correction may contain, used by
- * website/scripts/apply-venue-updates.js (plain Node) and, after the batch-PR
- * switch, by the venue-feedback endpoint and refresh workflow — so validation
- * cannot drift between them. Plain JS + JSDoc because the Node consumers run
- * without a build step (tsconfig has allowJs).
+ * the venue-feedback endpoint and the batch-PR scripts (plain Node) — so
+ * validation cannot drift between them. Plain JS + JSDoc because the Node
+ * consumers run without a build step (tsconfig has allowJs).
  *
  * A venue patch is a field-level update over an existing venues.json entry:
  * omitted fields AND unknown fields on the existing entry (nusRoomCode,
@@ -189,36 +188,55 @@ function validateSubmission(body) {
     return { valid: false, error: codeError };
   }
 
-  if (typeof room !== 'string') {
-    return { valid: false, error: 'room must be a string' };
-  }
-  if (CONTROL_CHARS_RE.test(room)) {
-    return { valid: false, error: 'room must not contain control characters' };
-  }
-  if (room.trim() === '' || room.trim().length > 120) {
-    return { valid: false, error: 'room must be between 1 and 120 characters' };
+  // Partial corrections: room, floor and latlng are each optional, but at
+  // least one must be present.
+  let roomName;
+  if (room !== undefined && room !== null) {
+    if (typeof room !== 'string') {
+      return { valid: false, error: 'room must be a string' };
+    }
+    if (CONTROL_CHARS_RE.test(room)) {
+      return { valid: false, error: 'room must not contain control characters' };
+    }
+    if (room.trim() === '' || room.trim().length > 120) {
+      return { valid: false, error: 'room must be between 1 and 120 characters' };
+    }
+    roomName = room.trim();
   }
 
-  if (typeof floor !== 'number' || !Number.isInteger(floor) || floor < -10 || floor > 50) {
-    return { valid: false, error: 'floor must be an integer between -10 and 50' };
+  let floorValue;
+  if (floor !== undefined && floor !== null) {
+    if (typeof floor !== 'number' || !Number.isInteger(floor) || floor < -10 || floor > 50) {
+      return { valid: false, error: 'floor must be an integer between -10 and 50' };
+    }
+    floorValue = floor;
   }
 
-  if (
-    !Array.isArray(latlng) ||
-    latlng.length !== 2 ||
-    !Number.isFinite(latlng[0]) ||
-    !Number.isFinite(latlng[1])
-  ) {
-    return { valid: false, error: 'latlng must be a [latitude, longitude] pair' };
+  let latitude;
+  let longitude;
+  if (latlng !== undefined && latlng !== null) {
+    if (
+      !Array.isArray(latlng) ||
+      latlng.length !== 2 ||
+      !Number.isFinite(latlng[0]) ||
+      !Number.isFinite(latlng[1])
+    ) {
+      return { valid: false, error: 'latlng must be a [latitude, longitude] pair' };
+    }
+    latitude = latlng[0];
+    longitude = latlng[1];
+    if (
+      latitude < SINGAPORE_BOUNDS.minLat ||
+      latitude > SINGAPORE_BOUNDS.maxLat ||
+      longitude < SINGAPORE_BOUNDS.minLng ||
+      longitude > SINGAPORE_BOUNDS.maxLng
+    ) {
+      return { valid: false, error: 'latlng is outside Singapore' };
+    }
   }
-  const [latitude, longitude] = latlng;
-  if (
-    latitude < SINGAPORE_BOUNDS.minLat ||
-    latitude > SINGAPORE_BOUNDS.maxLat ||
-    longitude < SINGAPORE_BOUNDS.minLng ||
-    longitude > SINGAPORE_BOUNDS.maxLng
-  ) {
-    return { valid: false, error: 'latlng is outside Singapore' };
+
+  if (roomName === undefined && floorValue === undefined && latitude === undefined) {
+    return { valid: false, error: 'provide at least one of room, floor or latlng' };
   }
 
   let email;
@@ -241,14 +259,31 @@ function validateSubmission(body) {
     valid: true,
     submission: {
       venue,
-      roomName: room.trim(),
-      floor,
+      roomName,
+      floor: floorValue,
       latitude,
       longitude,
       reporterEmail: email,
       debug,
     },
   };
+}
+
+/**
+ * Existing venues.json keys that differ only by case (legacy duplicates),
+ * reported so the maintainer can see them in the batch review index.
+ * @param {object} venues
+ * @returns {string[][]}
+ */
+function caseVariantDuplicateGroups(venues) {
+  const byLower = new Map();
+  for (const key of Object.keys(venues)) {
+    const lower = key.toLowerCase();
+    const group = byLower.get(lower);
+    if (group) group.push(key);
+    else byLower.set(lower, [key]);
+  }
+  return [...byLower.values()].filter((group) => group.length > 1);
 }
 
 module.exports = {
@@ -260,4 +295,5 @@ module.exports = {
   validateProposal,
   patchVenueEntry,
   validateSubmission,
+  caseVariantDuplicateGroups,
 };

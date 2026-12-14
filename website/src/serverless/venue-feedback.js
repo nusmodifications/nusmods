@@ -83,27 +83,28 @@ async function createQueueIssue() {
 
 /**
  * Builds the marked proposal comment body for a submission.
- * @param {{ venue: string, roomName: string, floor: number, latitude: number, longitude: number }} submission
+ * @param {{ venue: string, roomName?: string, floor?: number, latitude?: number, longitude?: number }} submission
  * @returns {string}
  */
 function proposalCommentBody(submission) {
-  const object = {
-    [submission.venue]: {
-      roomName: submission.roomName,
-      floor: submission.floor,
-      location: { x: submission.longitude, y: submission.latitude },
-    },
-  };
-  const { x, y } = object[submission.venue].location;
-  return [
-    PROPOSAL_MARKER,
-    '',
-    '```json',
-    JSON.stringify(object, null, 2),
-    '```',
-    '',
-    `Map: https://www.openstreetmap.org/?mlat=${y}&mlon=${x}#map=19/${y}/${x}`,
-  ].join('\n');
+  const patch = {};
+  if (submission.roomName !== undefined) {
+    patch.roomName = submission.roomName;
+  }
+  if (submission.floor !== undefined) {
+    patch.floor = submission.floor;
+  }
+  if (submission.latitude !== undefined) {
+    patch.location = { x: submission.longitude, y: submission.latitude };
+  }
+
+  const object = { [submission.venue]: patch };
+  const lines = [PROPOSAL_MARKER, '', '```json', JSON.stringify(object, null, 2), '```'];
+  if (patch.location) {
+    const { x, y } = patch.location;
+    lines.push('', `Map: https://www.openstreetmap.org/?mlat=${y}&mlon=${x}#map=19/${y}/${x}`);
+  }
+  return lines.join('\n');
 }
 
 /** @type {import('./handler').Handler} */

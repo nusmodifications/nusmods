@@ -5,6 +5,7 @@ import {
   buildBodyIndex,
   computePatchedVenues,
   groupProposals,
+  parseLegacyIssueProposal,
   parseProposalComment,
 } from './venue-batch';
 
@@ -104,6 +105,35 @@ describe('computePatchedVenues', () => {
   });
 });
 
+describe('parseLegacyIssueProposal', () => {
+  it('takes the last fenced block from a legacy venue-data issue body', () => {
+    const body = [
+      '**Current version:**',
+      '',
+      '```json',
+      '"COM1-B108": { "roomName": "Old" }',
+      '```',
+      '',
+      '**Update proposed:**',
+      '',
+      '```json',
+      '"COM1-B108": { "roomName": "New" }',
+      '```',
+    ].join('\n');
+    expect(parseLegacyIssueProposal(body)).toEqual({
+      venue: 'COM1-B108',
+      patch: { roomName: 'New' },
+    });
+  });
+
+  it('returns null for invalid or blockless bodies', () => {
+    expect(parseLegacyIssueProposal('no blocks')).toBeNull();
+    expect(parseLegacyIssueProposal('```json\nnot json\n```')).toBeNull();
+    expect(parseLegacyIssueProposal('```json\n{"junk": true}\n```')).toBeNull();
+    expect(parseLegacyIssueProposal(undefined)).toBeNull();
+  });
+});
+
 describe('buildBodyIndex', () => {
   it('renders provenance, contested sections and map links', () => {
     const grouped = groupProposals(
@@ -125,5 +155,27 @@ describe('buildBodyIndex', () => {
     expect(index).toContain('### E3-01 — CONTESTED (not applied)');
     expect(index).toContain('@bob');
     expect(index).toContain('@carol');
+  });
+
+  it('renders the legacy carry-over section when given', () => {
+    const grouped = groupProposals([], ['COM1-B108']);
+    const index = buildBodyIndex(grouped, {}, [
+      {
+        venue: 'COM1-B108',
+        patch: { floor: 2 },
+        issueNumber: 123,
+        issueUrl: 'https://github.com/nusmodifications/nusmods/issues/123',
+        author: 'legacy-reporter',
+      },
+    ]);
+    expect(index).toContain('### Carried over from open venue-data issues (not applied)');
+    expect(index).toContain('issues/123');
+    expect(index).toContain('@legacy-reporter');
+  });
+
+  it('still shows the empty state with no proposals at all', () => {
+    const grouped = groupProposals([], ['COM1-B108']);
+    const index = buildBodyIndex(grouped, {}, []);
+    expect(index).toContain('_No pending proposals._');
   });
 });

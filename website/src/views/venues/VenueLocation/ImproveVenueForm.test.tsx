@@ -126,4 +126,44 @@ describe('ImproveVenueForm', () => {
     expect((screen.getByLabelText(/what floor/i) as HTMLInputElement).value).toBe('3');
     expect(getMarker(container)).toBeNull();
   });
+
+  it('submits a partial correction (field change, no pin) for a known venue', async () => {
+    const { container } = render(
+      <ImproveVenueForm
+        venue="COM1-B108"
+        existingLocation={{ roomName: 'Old Room', floor: 3, location: { x: 103.774, y: 1.294 } }}
+      />,
+    );
+
+    // A field change alone counts as a correction — no pin required.
+    fireEvent.change(screen.getByLabelText(/room name/i), {
+      target: { value: 'New Room' },
+    });
+
+    fireEvent.submit(getForm(container));
+
+    await waitFor(() =>
+      expect(screen.getByText(/thank you for helping us improve nusmods/i)).toBeInTheDocument(),
+    );
+
+    expect(axios.post).toHaveBeenCalledTimes(1);
+    expect(axios.post).toHaveBeenCalledWith(config.venueFeedbackApi, {
+      venue: 'COM1-B108',
+      reporterEmail: '',
+      room: 'New Room',
+      floor: 3,
+    });
+  });
+
+  it('blocks submission when a known venue has no changes yet', () => {
+    const { container } = render(
+      <ImproveVenueForm
+        venue="COM1-B108"
+        existingLocation={{ roomName: 'Old Room', floor: 3, location: { x: 103.774, y: 1.294 } }}
+      />,
+    );
+
+    fireEvent.submit(getForm(container));
+    expect(axios.post).not.toHaveBeenCalled();
+  });
 });

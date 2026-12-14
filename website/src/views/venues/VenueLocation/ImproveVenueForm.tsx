@@ -126,12 +126,30 @@ export default class ImproveVenueForm extends React.PureComponent<Props, State> 
       .catch(() => this.setState({ proposals: null }));
   }
 
+  /**
+   * A correction exists when a pin is placed, or (for venues that already
+   * have data) when a field differs from the recorded values — partial
+   * corrections need not re-place the pin.
+   */
+  hasCorrections = (): boolean => {
+    const { location, roomName, floor } = this.state;
+    const { existingLocation } = this.props;
+
+    if (!existingLocation) {
+      return location !== null;
+    }
+
+    return (
+      location !== null ||
+      roomName !== (existingLocation.roomName ?? '') ||
+      floor !== existingLocation.floor
+    );
+  };
+
   onSubmit = (evt: React.SyntheticEvent<HTMLFormElement>) => {
     evt.preventDefault();
 
-    const { location } = this.state;
-
-    if (!location) {
+    if (!this.hasCorrections()) {
       // Shake the prompt a little to prompt the user to place the pin
       this.setState({ promptUpdateMap: true });
       setTimeout(() => this.setState({ promptUpdateMap: false }), 500);
@@ -140,16 +158,16 @@ export default class ImproveVenueForm extends React.PureComponent<Props, State> 
 
     this.setState({ submitting: true });
 
-    const { reporterEmail, roomName, floor } = this.state;
+    const { reporterEmail, roomName, floor, location } = this.state;
     const { venue } = this.props;
 
     axios
       .post(config.venueFeedbackApi, {
         venue,
         reporterEmail,
-        floor,
-        latlng: location,
         room: roomName,
+        floor,
+        ...(location ? { latlng: location } : {}),
       })
       .then(() => this.setState({ submitted: true }))
       .catch((originalError) => {
@@ -378,7 +396,7 @@ export default class ImproveVenueForm extends React.PureComponent<Props, State> 
 
           <button
             className={classnames('btn btn-lg btn-primary', {
-              disabled: location === null,
+              disabled: !this.hasCorrections(),
             })}
             type="submit"
           >
