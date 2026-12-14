@@ -26,14 +26,16 @@ const QUEUE_ISSUE_TITLE = 'Venue batch queue';
 // privileged token; a burst of views (or a scripted loop) could exhaust the
 // shared rate limit and take POST intake down with it. A short per-instance
 // TTL collapses view bursts; Vercel containers are ephemeral, so this is a
-// best-effort brake, not a cache guarantee.
+// best-effort brake, not a cache guarantee. A single-entry corpus cache (not
+// per-venue) bounds memory regardless of how many distinct venues are
+// queried, and one scan per TTL serves every venue.
 const PROPOSAL_CACHE_TTL_MS = 30_000;
 const MAX_QUEUES_SCANNED = 5;
-const proposalCache = new Map();
+let proposalCorpus = null; // { proposals, expiresAt }
 
 /** Test hook: drop the per-instance proposal cache. */
 function clearProposalCache() {
-  proposalCache.clear();
+  proposalCorpus = null;
 }
 
 function headers() {
@@ -103,6 +105,16 @@ async function createQueueIssue() {
 }
 
 /**
+ * Creates the queue issue, then re-lists: a concurrent submission may have
+ * raced one into existence first, and the oldest queue issue must win so
+ * proposals stay together.
+ */
+async function createQueueIssueAndPickOldest() {
+  const created = await createQueueIssue();
+  return (await findQueueIssue()) ?? created;
+}
+
+/**
  * Builds the marked proposal comment body for a submission.
  * @param {{ venue: string, roomName?: string, floor?: number, latitude?: number, longitude?: number }} submission
  * @returns {string}
@@ -138,7 +150,7 @@ async function postVenueFeedback(req, res) {
 
   const active = await findActiveBatchPr();
   const queued = !active;
-  const target = active ?? (await findQueueIssue()) ?? (await createQueueIssue());
+  const target = active ?? (await findQueueIssue()) ?? (await createQueueIssueAndPickOldest());
 
   await gh(`/issues/${target.number}/comments`, {
     method: 'POST',
@@ -167,31 +179,30 @@ async function getVenueProposals(req, res) {
   const knownCodes = Object.keys(venuesJson);
   const canonical = canonicalVenueCode(venue, knownCodes);
 
-  const cached = proposalCache.get(canonical);
-  if (cached && cached.expiresAt > Date.now()) {
-    res.json({ proposals: cached.proposals });
-    return;
+  if (!proposalCorpus || proposalCorpus.expiresAt <= Date.now()) {
+    const sources = [];
+    const active = await findActiveBatchPr();
+    if (active) {
+      sources.push(...(await ghPaginated(`/issues/${active.number}/comments`)));
+    }
+    const queue = await ghPaginated(`/issues?labels=${encodeURIComponent(QUEUE_LABEL)}&state=open`);
+    // Bound the fan-out per scan; several open queue issues at once means
+    // the maintainer needs to open a batch PR, and the oldest ones win.
+    const queues = queue
+      .filter((issue) => !issue.pull_request)
+      .sort((a, b) => a.number - b.number)
+      .slice(0, MAX_QUEUES_SCANNED);
+    for (const issue of queues) {
+      sources.push(...(await ghPaginated(`/issues/${issue.number}/comments`)));
+    }
+
+    proposalCorpus = {
+      parsed: sources.map(parseProposalComment).filter((proposal) => proposal !== null),
+      expiresAt: Date.now() + PROPOSAL_CACHE_TTL_MS,
+    };
   }
 
-  const sources = [];
-  const active = await findActiveBatchPr();
-  if (active) {
-    sources.push(...(await ghPaginated(`/issues/${active.number}/comments`)));
-  }
-  const queue = await ghPaginated(`/issues?labels=${encodeURIComponent(QUEUE_LABEL)}&state=open`);
-  // Bound the fan-out per request; several open queue issues at once means
-  // the maintainer needs to open a batch PR, and the oldest ones win.
-  const queues = queue
-    .filter((issue) => !issue.pull_request)
-    .sort((a, b) => a.number - b.number)
-    .slice(0, MAX_QUEUES_SCANNED);
-  for (const issue of queues) {
-    sources.push(...(await ghPaginated(`/issues/${issue.number}/comments`)));
-  }
-
-  const proposals = sources
-    .map(parseProposalComment)
-    .filter((proposal) => proposal !== null)
+  const proposals = proposalCorpus.parsed
     .filter((proposal) => canonicalVenueCode(proposal.venue, knownCodes) === canonical)
     .map((proposal) => ({
       venue: proposal.venue,
@@ -200,8 +211,6 @@ async function getVenueProposals(req, res) {
       association: proposal.source.association ?? null,
       url: proposal.source.url ?? null,
     }));
-
-  proposalCache.set(canonical, { proposals, expiresAt: Date.now() + PROPOSAL_CACHE_TTL_MS });
 
   res.json({ proposals });
 }

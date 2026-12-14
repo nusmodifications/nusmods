@@ -147,8 +147,15 @@ export default class ImproveVenueForm extends React.PureComponent<Props, State> 
 
     const { roomName: initialRoom, floor: initialFloor } = this.baseline();
     // Trim both sides: a trailing-space edit is not a correction (the
-    // endpoint trims too), and recorded names may carry whitespace.
-    return location !== null || roomName.trim() !== initialRoom || floor !== initialFloor;
+    // endpoint trims too), and recorded names may carry whitespace. An empty
+    // floor input means "no floor given", not "clear the floor" — the flow
+    // cannot express clearing, and the help text says blank preserves the
+    // recorded floor.
+    return (
+      location !== null ||
+      roomName.trim() !== initialRoom ||
+      (floor !== '' && floor !== initialFloor)
+    );
   };
 
   onSubmit = (evt: React.SyntheticEvent<HTMLFormElement>) => {
@@ -263,6 +270,10 @@ export default class ImproveVenueForm extends React.PureComponent<Props, State> 
 
         <div className="form-group col-sm-7">
           <label htmlFor="improve-venue-room">Room Name</label>
+          {/* Required: a venue missing from venues.json needs a room name to
+              form a valid entry (venue search reads it unguarded); the batch
+              flow flags room-name-less proposals as incomplete. Known venues
+              start with the recorded name pre-filled. */}
           <input
             className="form-control"
             id="improve-venue-room"

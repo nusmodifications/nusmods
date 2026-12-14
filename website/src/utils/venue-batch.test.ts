@@ -22,7 +22,20 @@ describe('parseProposalComment', () => {
     const parsed = parseProposalComment(proposalComment('COM1-B108', { floor: 3 }, 'alice'));
     expect(parsed?.venue).toBe('COM1-B108');
     expect(parsed?.patch).toEqual({ floor: 3 });
-    expect(parsed?.source).toEqual({ login: 'alice', association: 'NONE' });
+    expect(parsed?.source).toEqual({
+      id: undefined,
+      login: 'alice',
+      association: 'NONE',
+      url: undefined,
+    });
+  });
+
+  it('skips resolved proposals so merged corrections never resurface', () => {
+    const resolved = {
+      ...proposalComment('COM1-B108', { floor: 3 }, 'alice'),
+      body: `${proposalComment('COM1-B108', { floor: 3 }, 'alice').body}\n<!-- venue-proposal-resolved -->`,
+    };
+    expect(parseProposalComment(resolved)).toBeNull();
   });
 
   it('ignores unmarked, unparseable or invalid comments', () => {
@@ -114,7 +127,7 @@ describe('computePatchedVenues', () => {
     } = computePatchedVenues(new Map([['NEW-1', { venue: 'NEW-1', patch: { floor: 2 } }]]), {});
     expect(next['NEW-1']).toBeUndefined();
     expect(newKeys).toEqual([]);
-    expect(incomplete).toEqual([{ venue: 'NEW-1', patch: { floor: 2 } }]);
+    expect(incomplete).toEqual([{ canonical: 'NEW-1', venue: 'NEW-1', patch: { floor: 2 } }]);
   });
 
   it('allows partial patches against complete existing entries', () => {

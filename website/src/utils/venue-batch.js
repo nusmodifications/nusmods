@@ -21,6 +21,12 @@ const {
 // Proposal comments carry a machine-readable marker so the batch script can
 // tell proposals apart from ordinary conversation and queue noise.
 const PROPOSAL_MARKER = '<!-- venue-proposal v1 -->';
+// Appended by the batch script once a proposal is resolved (already present
+// in venues.json): resolved comments are skipped everywhere — refresh,
+// carry-forward and the form's existing-proposal list — so a correction that
+// was merged (even by hand, then superseded by a later one) can never
+// resurface and revert it.
+const PROPOSAL_RESOLVED_MARKER = '<!-- venue-proposal-resolved -->';
 
 /**
  * Order-insensitive canonicalisation of a value for identity comparison:
@@ -88,6 +94,9 @@ function parseProposalComment(comment) {
   if (typeof body !== 'string' || !body.includes(PROPOSAL_MARKER)) {
     return null;
   }
+  if (body.includes(PROPOSAL_RESOLVED_MARKER)) {
+    return null;
+  }
   const codeBlock = getCodeBlock(body);
   if (!codeBlock) return null;
 
@@ -105,6 +114,7 @@ function parseProposalComment(comment) {
     venue: proposal.venue,
     patch: proposal.patch,
     source: {
+      id: comment.id,
       login: comment.user?.login,
       association: comment.author_association,
       url: comment.html_url,
@@ -243,7 +253,7 @@ function routeCaseAmbiguous(grouped, venues) {
  * applied. Partial patches against complete existing entries are fine.
  * @param {Map<string, { venue: string, patch: object }>} applied
  * @param {Record<string, object>} venues current venues.json contents
- * @returns {{ venues: Record<string, object>, newKeys: string[], incomplete: { venue: string, patch: object }[] }}
+ * @returns {{ venues: Record<string, object>, newKeys: string[], incomplete: { canonical: string, venue: string, patch: object }[] }}
  */
 function computePatchedVenues(applied, venues) {
   const next = { ...venues };
@@ -256,7 +266,9 @@ function computePatchedVenues(applied, venues) {
         : Object.keys(venues).find((key) => key.toLowerCase() === canonical.toLowerCase());
     if (existingKey === undefined) {
       if (entry.patch.roomName === undefined) {
-        incomplete.push({ venue: entry.venue, patch: entry.patch });
+        // canonical rides along so callers can drop the entry from the
+        // applied set — an incomplete proposal must not also count as applied.
+        incomplete.push({ canonical, venue: entry.venue, patch: entry.patch });
         continue;
       }
       newKeys.push(entry.venue);
@@ -368,6 +380,7 @@ function buildBodyIndex(grouped, venues, extras = {}) {
 
 module.exports = {
   PROPOSAL_MARKER,
+  PROPOSAL_RESOLVED_MARKER,
   getCodeBlock,
   stableKey,
   parseLegacyIssueProposal,

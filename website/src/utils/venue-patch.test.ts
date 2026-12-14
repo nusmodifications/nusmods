@@ -172,10 +172,14 @@ describe('validateSubmission', () => {
     expect(validateSubmission({ ...valid, latlng: [1.29] }).valid).toBe(false);
   });
 
-  it('validates the optional reporter email', () => {
-    expect(validateSubmission({ ...valid, reporterEmail: 'a@b.co' }).valid).toBe(true);
-    expect(validateSubmission({ ...valid, reporterEmail: '' }).valid).toBe(true);
-    expect(validateSubmission({ ...valid, reporterEmail: 'nope' }).valid).toBe(false);
+  it('ignores fields the flow does not collect (no email promise to keep)', () => {
+    // The form no longer collects an email; a stale client posting one must
+    // not fail validation, and the value is never stored anywhere.
+    const result = validateSubmission({ ...valid, reporterEmail: 'nope' });
+    expect(result.valid).toBe(true);
+    if (result.valid) {
+      expect(result.submission).not.toHaveProperty('reporterEmail');
+    }
   });
 
   it('rejects non-object bodies', () => {

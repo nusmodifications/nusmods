@@ -22,8 +22,6 @@ const PATCH_KEYS = new Set(['roomName', 'floor', 'location']);
 // eslint-disable-next-line no-control-regex -- matches C0 controls + DEL; that is the point
 const CONTROL_CHARS_RE = /[\u0000-\u001f\u007f]/;
 
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
 /**
  * @typedef {object} VenuePatch
  * @property {string} [roomName]
@@ -200,17 +198,17 @@ function patchVenueEntry(existing, patch) {
 
 /**
  * Validates the JSON body posted by the venue correction form:
- * { venue, room, floor, latlng: [lat, lng], reporterEmail?, debug? }.
- * Shared by the intake endpoint and the batch scripts so validation cannot
- * drift between them.
+ * { venue, room, floor, latlng: [lat, lng] }. Field rules are delegated to
+ * validatePatch — the single validation path shared with proposal parsing —
+ * so intake and batch can never drift.
  * @param {unknown} body
- * @returns {{ valid: true, submission: { venue: string, roomName: string|undefined, floor: number|string|undefined, latitude: number|undefined, longitude: number|undefined, reporterEmail?: string, debug?: boolean } } | { valid: false, error: string }}
+ * @returns {{ valid: true, submission: { venue: string, roomName: string|undefined, floor: number|string|undefined, latitude: number|undefined, longitude: number|undefined } } | { valid: false, error: string }}
  */
 function validateSubmission(body) {
   if (typeof body !== 'object' || body === null) {
     return { valid: false, error: 'Request body must be a JSON object' };
   }
-  const { venue, room, floor, latlng, reporterEmail, debug } = body;
+  const { venue, room, floor, latlng } = body;
 
   const codeError = validateVenueCode(venue);
   if (codeError) {
@@ -218,34 +216,19 @@ function validateSubmission(body) {
   }
 
   // Partial corrections: room, floor and latlng are each optional, but at
-  // least one must be present.
-  let roomName;
+  // least one must be present. latlng is [latitude, longitude]; patches and
+  // venues.json use location { x: lng, y: lat }.
+  const patch = {};
   if (room !== undefined && room !== null) {
     if (typeof room !== 'string') {
       return { valid: false, error: 'room must be a string' };
     }
-    if (CONTROL_CHARS_RE.test(room)) {
-      return { valid: false, error: 'room must not contain control characters' };
-    }
-    if (room.trim() === '' || room.trim().length > 120) {
-      return { valid: false, error: 'room must be between 1 and 120 characters' };
-    }
-    roomName = room.trim();
+    patch.roomName = room.trim();
   }
-
-  let floorValue;
   if (floor !== undefined && floor !== null) {
-    // Same rule as patches (integer or short label), minus the null-clear:
-    // an absent floor at intake means "unchanged".
-    const error = floorError(floor, false);
-    if (error) {
-      return { valid: false, error };
-    }
-    floorValue = floor;
+    // An absent floor at intake means "unchanged"; patches use null to clear.
+    patch.floor = floor;
   }
-
-  let latitude;
-  let longitude;
   if (latlng !== undefined && latlng !== null) {
     if (
       !Array.isArray(latlng) ||
@@ -255,48 +238,26 @@ function validateSubmission(body) {
     ) {
       return { valid: false, error: 'latlng must be a [latitude, longitude] pair' };
     }
-    latitude = latlng[0];
-    longitude = latlng[1];
-    if (
-      latitude < SINGAPORE_BOUNDS.minLat ||
-      latitude > SINGAPORE_BOUNDS.maxLat ||
-      longitude < SINGAPORE_BOUNDS.minLng ||
-      longitude > SINGAPORE_BOUNDS.maxLng
-    ) {
-      return { valid: false, error: 'latlng is outside Singapore' };
-    }
+    patch.location = { x: latlng[1], y: latlng[0] };
   }
 
-  if (roomName === undefined && floorValue === undefined && latitude === undefined) {
+  if (Object.keys(patch).length === 0) {
     return { valid: false, error: 'provide at least one of room, floor or latlng' };
   }
 
-  let email;
-  if (reporterEmail !== undefined && reporterEmail !== null && reporterEmail !== '') {
-    if (
-      typeof reporterEmail !== 'string' ||
-      reporterEmail.length > 254 ||
-      !EMAIL_RE.test(reporterEmail)
-    ) {
-      return { valid: false, error: 'reporterEmail must be a valid email address' };
-    }
-    email = reporterEmail;
-  }
-
-  if (debug !== undefined && typeof debug !== 'boolean') {
-    return { valid: false, error: 'debug must be a boolean' };
+  const patchError = validatePatch(patch);
+  if (patchError) {
+    return { valid: false, error: patchError };
   }
 
   return {
     valid: true,
     submission: {
       venue,
-      roomName,
-      floor: floorValue,
-      latitude,
-      longitude,
-      reporterEmail: email,
-      debug,
+      roomName: patch.roomName,
+      floor: patch.floor,
+      latitude: patch.location?.y,
+      longitude: patch.location?.x,
     },
   };
 }
