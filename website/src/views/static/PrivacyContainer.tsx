@@ -9,15 +9,16 @@ const PrivacyContainer: React.FC = () => (
   <StaticPage title="Privacy Policy">
     <h2>Privacy Policy</h2>
     <p>
-      <em>Last updated: December 14, 2026</em>
+      <em>Last updated: December 15, 2026</em>
     </p>
 
     <h3>Overview</h3>
     <p>
       NUSMods is a free timetable builder for NUS students. This page explains, in plain language,
-      what data the app handles. The short version: NUSMods does not require an account, does not
-      store your data on our servers, and everything you create stays in your browser — unless you
-      choose to sync it to your own Google Drive.
+      what data the app handles. The short version: NUSMods does not require an account and does not
+      run a database of user data. Your work stays in your browser — the exceptions are features you
+      trigger yourself: sharing or exporting your timetable, reporting a course error, and an
+      optional Google Drive sync.
     </p>
 
     <h3>What we don&apos;t collect</h3>
@@ -25,10 +26,16 @@ const PrivacyContainer: React.FC = () => (
       <li>
         <strong>No account needed.</strong> You can use NUSMods without signing up or signing in.
       </li>
-      <li>We don&apos;t ask for your name, email address, or student ID.</li>
       <li>
-        We don&apos;t store your timetables, planner, or settings on our servers. There is no
-        database of user data.
+        <strong>No personal details for normal use.</strong> The one exception is the optional
+        course error report form, which asks for your name, school email, and matriculation number
+        so the relevant faculty can follow up (described below).
+      </li>
+      <li>
+        <strong>No database of user data.</strong> There are no accounts or profiles. Your
+        timetables and planner live in your browser; the only copies on servers are the ones you
+        explicitly create — shortened share links, course error reports, and cloud saves in your own
+        Google Drive.
       </li>
       <li>
         We don&apos;t sell your data. NUSMods itself doesn&apos;t show ads — the third-party Disqus
@@ -43,6 +50,10 @@ const PrivacyContainer: React.FC = () => (
       <li>Your course planner</li>
       <li>Your theme and color scheme</li>
       <li>Your settings, including your choice on whether to allow analytics</li>
+      <li>
+        Contact details from the course error report form (name, school email, matriculation
+        number), saved so the form can be pre-filled next time
+      </li>
       <li>Cached copies of module and venue data, so the app loads quickly</li>
     </ul>
     <p>
@@ -50,11 +61,36 @@ const PrivacyContainer: React.FC = () => (
       delete it.
     </p>
 
+    <h3>When your data leaves your browser</h3>
+    <p>These features are optional and only send data when you use them:</p>
+    <ul>
+      <li>
+        <strong>Shortening a share link</strong> sends the share URL to NUSMods&apos; link
+        shortening service, which stores it so the short link can redirect visitors. The URL only
+        encodes module codes and selected lessons — not lesson titles, venues, or times.
+      </li>
+      <li>
+        <strong>Exporting an image or PDF</strong> sends your timetable (modules, lessons, colors,
+        and display settings) to NUSMods&apos; export service, which renders the file and sends it
+        back without storing it.
+      </li>
+      <li>
+        <strong>Reporting a course error</strong> sends the form — your name, school email,
+        matriculation number, faculty, and message — to a NUSMods service that emails the relevant
+        faculty or department and CCs you.
+      </li>
+      <li>
+        <strong>Google Drive sync</strong> saves data to your own Google Drive (see the next
+        section). It never goes to NUSMods.
+      </li>
+    </ul>
+
     <h3>Optional Google Drive sync</h3>
     <p>
-      NUSMods has an optional Google Drive sync feature. It is off by default, and the feature is
-      completely hidden unless the NUSMods team has enabled it. If it is available to you, you will
-      see a Google Drive section on the timetable and planner pages, with three buttons:
+      NUSMods is rolling out an optional Google Drive sync feature. It is off by default, and the
+      feature is completely hidden unless the NUSMods team has enabled it. If it is available to
+      you, you will see a Google Drive section on the timetable and planner pages, with three
+      buttons:
     </p>
     <ul>
       <li>
@@ -105,7 +141,8 @@ const PrivacyContainer: React.FC = () => (
       <li>
         <strong>Error reporting:</strong> when the app breaks, Sentry (sentry.io) may receive a
         report containing technical details such as your browser, operating system, and the error
-        itself. This helps us fix bugs.
+        itself. A report may also include app state — for example your timetables and planner — and,
+        if a course error report fails to send, the contents of that form. This helps us fix bugs.
       </li>
       <li>
         <strong>Comments:</strong> module pages show comments powered by Disqus, a third-party
