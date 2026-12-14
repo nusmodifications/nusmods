@@ -1,29 +1,23 @@
 import { REHYDRATE } from 'redux-persist/es/constants';
 
-import * as app from 'actions/app';
-import * as exportActions from 'actions/export';
-import * as moduleBank from 'actions/moduleBank';
-import * as planner from 'actions/planner';
-import * as settings from 'actions/settings';
-import * as theme from 'actions/theme';
-import * as timetables from 'actions/timetables';
-import * as undoHistory from 'actions/undoHistory';
-import * as venueBank from 'actions/venueBank';
 import { ExtractActionShape } from './redux';
 
-type AppAction = ExtractActionShape<typeof app>;
-type ExportActionsAction = ExtractActionShape<typeof exportActions>;
+// Inline `typeof import(...)` replaces the namespace imports: it yields the same
+// module-namespace type without an `import * as` binding. Value exports (Internal)
+// go through `typeof import(...).X`; type exports go through `import(...).X`.
+type AppAction = ExtractActionShape<typeof import('actions/app')>;
+type ExportActionsAction = ExtractActionShape<typeof import('actions/export')>;
 type ModuleBankAction =
-  | ExtractActionShape<typeof moduleBank.Internal>
-  | moduleBank.ModuleBankRequestActions;
-type PlannerAction = ExtractActionShape<typeof planner>;
-type SettingsAction = ExtractActionShape<typeof settings>;
-type ThemeAction = ExtractActionShape<typeof theme>;
+  | ExtractActionShape<typeof import('actions/moduleBank').Internal>
+  | import('actions/moduleBank').ModuleBankRequestActions;
+type PlannerAction = ExtractActionShape<typeof import('actions/planner')>;
+type SettingsAction = ExtractActionShape<typeof import('actions/settings')>;
+type ThemeAction = ExtractActionShape<typeof import('actions/theme')>;
 type TimetablesAction =
-  | ExtractActionShape<typeof timetables>
-  | ExtractActionShape<typeof timetables.Internal>;
-type UndoHistoryAction = ExtractActionShape<typeof undoHistory>;
-type VenueBankAction = venueBank.VenueActions;
+  | ExtractActionShape<typeof import('actions/timetables')>
+  | ExtractActionShape<typeof import('actions/timetables').Internal>;
+type UndoHistoryAction = ExtractActionShape<typeof import('actions/undoHistory')>;
+type VenueBankAction = import('actions/venueBank').VenueActions;
 
 type InitActions = {
   type: 'INIT';

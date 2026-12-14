@@ -1,4 +1,4 @@
-import * as React from 'react';
+import React from 'react';
 import Loadable, { LoadingComponentProps } from 'react-loadable';
 
 import type { EmptyProps } from 'types/utils';

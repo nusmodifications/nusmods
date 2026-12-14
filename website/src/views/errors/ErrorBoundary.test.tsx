@@ -1,5 +1,5 @@
 import type { Mock } from 'vitest';
-import * as React from 'react';
+import React from 'react';
 import { shallow, mount } from 'enzyme';
 import { captureException } from 'utils/error';
 import ErrorBoundary from './ErrorBoundary';

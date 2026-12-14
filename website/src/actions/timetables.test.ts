@@ -24,13 +24,26 @@ import {
   ColorMapping,
 } from 'types/reducers';
 import timetablesReducer, { defaultTimetableState } from 'reducers/timetables';
-import { serializeLessonDetails } from 'utils/timetables';
+import { randomModuleLessonConfig, serializeLessonDetails } from 'utils/timetables';
+import { fetchModule } from 'actions/moduleBank';
+import { getModuleLessonMap } from 'utils/modules';
 
-import * as actions from './timetables';
-
-import * as moduleBankActions from 'actions/moduleBank';
-import * as modulesUtils from 'utils/modules';
-import * as timetablesUtils from 'utils/timetables';
+import {
+  Internal,
+  SET_LESSON_CONFIG,
+  addModule,
+  cancelModifyLesson,
+  changeLesson,
+  disableTaModule,
+  enableTaModule,
+  fetchTimetableModules,
+  hideLessonInTimetable,
+  modifyLesson,
+  removeModule,
+  selectModuleColor,
+  showLessonInTimetable,
+  validateTimetable,
+} from './timetables';
 
 const jest = vi;
 const initialState = defaultTimetableState;
@@ -40,22 +53,41 @@ vi.mock('storage', () => ({
   setItem: vi.fn(),
 }));
 
-describe(actions.addModule, () => {
+// Replace only the three functions the first describe block stubs, keeping every
+// other export of each module intact via importOriginal. Each mock is seeded with
+// the real implementation so tests outside that block (notably the
+// `fetchTimetableModules` snapshot) keep exercising real behaviour.
+vi.mock('actions/moduleBank', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('actions/moduleBank')>();
+  return { ...actual, fetchModule: vi.fn(actual.fetchModule) };
+});
+
+vi.mock('utils/modules', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('utils/modules')>();
+  return { ...actual, getModuleLessonMap: vi.fn(actual.getModuleLessonMap) };
+});
+
+vi.mock('utils/timetables', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('utils/timetables')>();
+  return { ...actual, randomModuleLessonConfig: vi.fn(actual.randomModuleLessonConfig) };
+});
+
+describe(addModule, () => {
   const semester: Semester = 1;
   const moduleCode: ModuleCode = 'CS1010';
 
   beforeEach(() => {
-    vi.spyOn(moduleBankActions, 'fetchModule').mockImplementation(
-      () => () => Promise.resolve({} as Module),
-    );
-
-    vi.spyOn(modulesUtils, 'getModuleLessonMap').mockReturnValue({} as ModuleLessonMap<RawLesson>);
-
-    vi.spyOn(timetablesUtils, 'randomModuleLessonConfig').mockReturnValue({} as ModuleLessonConfig);
+    vi.mocked(fetchModule).mockImplementation(() => () => Promise.resolve({} as Module));
+    vi.mocked(getModuleLessonMap).mockReturnValue({} as ModuleLessonMap<RawLesson>);
+    vi.mocked(randomModuleLessonConfig).mockReturnValue({} as ModuleLessonConfig);
   });
 
   afterEach(() => {
-    vi.restoreAllMocks();
+    // mockReset() reverts a vi.fn(impl) back to `impl`; restoreAllMocks() does not,
+    // which would otherwise leak these stubs into the describe blocks below.
+    vi.mocked(fetchModule).mockReset();
+    vi.mocked(getModuleLessonMap).mockReset();
+    vi.mocked(randomModuleLessonConfig).mockReset();
   });
 
   test('dispatches addModule when the module exists', async () => {
@@ -68,13 +100,11 @@ describe(actions.addModule, () => {
     };
 
     const dispatch = vi.fn().mockResolvedValue(undefined);
-    await actions.addModule(semester, moduleCode)(dispatch, () => state);
+    await addModule(semester, moduleCode)(dispatch, () => state);
     expect(dispatch).toHaveBeenCalledTimes(2);
     const [, [secondAction]] = dispatch.mock.calls;
 
-    expect(secondAction).toEqual(
-      actions.Internal.addModule(semester, moduleCode, expect.any(Object)),
-    );
+    expect(secondAction).toEqual(Internal.addModule(semester, moduleCode, expect.any(Object)));
   });
 
   test('dispatches a notification when the module cannot be loaded', async () => {
@@ -85,7 +115,7 @@ describe(actions.addModule, () => {
     };
 
     const dispatch = vi.fn().mockResolvedValue(undefined);
-    await actions.addModule(semester, moduleCode)(dispatch, () => state);
+    await addModule(semester, moduleCode)(dispatch, () => state);
     expect(dispatch).toHaveBeenCalledTimes(2);
     const [, [secondAction]] = dispatch.mock.calls;
 
@@ -104,32 +134,30 @@ describe(actions.addModule, () => {
 test('removeLesson should return information to remove module', () => {
   const semester: Semester = 1;
   const moduleCode: ModuleCode = 'CS1010';
-  expect(actions.removeModule(semester, moduleCode)).toMatchSnapshot();
+  expect(removeModule(semester, moduleCode)).toMatchSnapshot();
 });
 
 test('modifyLesson should return lesson payload', () => {
   const activeLesson: Lesson = lessons[0];
-  expect(actions.modifyLesson(activeLesson)).toMatchSnapshot();
+  expect(modifyLesson(activeLesson)).toMatchSnapshot();
 });
 
 test('changeLesson should return updated information to change lesson', () => {
   const semester: Semester = 1;
   const lesson: Lesson = lessons[1];
   expect(
-    actions.changeLesson(semester, lesson.moduleCode, lesson.lessonType, [
-      serializeLessonDetails(lesson),
-    ]),
+    changeLesson(semester, lesson.moduleCode, lesson.lessonType, [serializeLessonDetails(lesson)]),
   ).toMatchSnapshot();
 });
 
 test('cancelModifyLesson should not have payload', () => {
-  expect(actions.cancelModifyLesson()).toMatchSnapshot();
+  expect(cancelModifyLesson()).toMatchSnapshot();
 });
 
 test('select module color should dispatch a select of module color', () => {
   const semester: Semester = 1;
-  expect(actions.selectModuleColor(semester, 'CS1010S', 0)).toMatchSnapshot();
-  expect(actions.selectModuleColor(semester, 'CS3216', 1)).toMatchSnapshot();
+  expect(selectModuleColor(semester, 'CS1010S', 0)).toMatchSnapshot();
+  expect(selectModuleColor(semester, 'CS3216', 1)).toMatchSnapshot();
 });
 
 describe('fillTimetableBlanks', () => {
@@ -139,7 +167,7 @@ describe('fillTimetableBlanks', () => {
     ...initialState,
     lessons: { [semester]: timetable },
   });
-  const action = actions.validateTimetable(semester);
+  const action = validateTimetable(semester);
 
   test('do nothing if timetable is already full', () => {
     const timetable: SemTimetableConfig = {
@@ -184,7 +212,7 @@ describe('fillTimetableBlanks', () => {
 
     const [[firstAction]] = dispatch.mock.calls;
     expect(firstAction).toStrictEqual({
-      type: actions.SET_LESSON_CONFIG,
+      type: SET_LESSON_CONFIG,
       payload: {
         semester,
         moduleCode: 'CS1010S',
@@ -407,7 +435,7 @@ describe('fillTimetableBlanks', () => {
 
 describe('validateTimetable with modules missing from the module list', () => {
   const semester: Semester = 1;
-  const action = actions.validateTimetable(semester);
+  const action = validateTimetable(semester);
   const fullCS1010S: ModuleLessonConfig = {
     Lecture: ['1'],
     Recitation: ['2'],
@@ -433,7 +461,7 @@ describe('validateTimetable with modules missing from the module list', () => {
     action(dispatch, () => state);
 
     expect(dispatch.mock.calls).toEqual([
-      [actions.removeModule(semester, 'BLABLABLA')],
+      [removeModule(semester, 'BLABLABLA')],
       [
         {
           type: OPEN_NOTIFICATION,
@@ -455,8 +483,8 @@ describe('validateTimetable with modules missing from the module list', () => {
     action(dispatch, () => state);
 
     expect(dispatch.mock.calls).toEqual([
-      [actions.removeModule(semester, 'BLABLABLA')],
-      [actions.removeModule(semester, 'DELETED2')],
+      [removeModule(semester, 'BLABLABLA')],
+      [removeModule(semester, 'DELETED2')],
       [
         {
           type: OPEN_NOTIFICATION,
@@ -512,16 +540,16 @@ describe('hide/show timetable modules', () => {
 
   test('should dispatch a module code for hiding', () => {
     const moduleCode: ModuleCode = 'CS1010';
-    expect(actions.hideLessonInTimetable(semester, moduleCode)).toMatchSnapshot();
+    expect(hideLessonInTimetable(semester, moduleCode)).toMatchSnapshot();
   });
 
   test('should dispatch a module code for showing', () => {
     const moduleCode: ModuleCode = 'CS1020';
-    expect(actions.showLessonInTimetable(semester, moduleCode)).toMatchSnapshot();
+    expect(showLessonInTimetable(semester, moduleCode)).toMatchSnapshot();
   });
 });
 
-describe(actions.fetchTimetableModules, () => {
+describe(fetchTimetableModules, () => {
   const moduleCodes: any = {
     CS1010S: {},
   };
@@ -545,7 +573,7 @@ describe(actions.fetchTimetableModules, () => {
       CS1010S: {},
     };
 
-    const thunk = actions.fetchTimetableModules([timetable]);
+    const thunk = fetchTimetableModules([timetable]);
     expect(thunk).toBeInstanceOf(Function);
 
     await thunk(dispatch, getState);
@@ -559,15 +587,15 @@ describe(actions.fetchTimetableModules, () => {
       invalid: {},
     };
 
-    const thunk = actions.fetchTimetableModules([timetable]);
+    const thunk = fetchTimetableModules([timetable]);
     await thunk(dispatch, getState);
     expect(dispatch).not.toBeCalled();
   });
 });
 
-describe(actions.enableTaModule, () => {
+describe(enableTaModule, () => {
   const semester = 1;
-  const action = actions.enableTaModule(semester, CS4243.moduleCode);
+  const action = enableTaModule(semester, CS4243.moduleCode);
 
   const moduleBank = { modules: { CS4243 } };
 
@@ -673,7 +701,7 @@ describe(actions.enableTaModule, () => {
   });
 });
 
-describe(actions.disableTaModule, () => {
+describe(disableTaModule, () => {
   const semester = 1;
   const timetablesState = (ta: ModuleCode[]): TimetablesState => ({
     ...initialState,
@@ -697,7 +725,7 @@ describe(actions.disableTaModule, () => {
       moduleBank: { modules: { CS1010S, CS3216 } },
     };
     const dispatch = jest.fn();
-    const action = actions.disableTaModule(semester, 'CS1010S');
+    const action = disableTaModule(semester, 'CS1010S');
     action(dispatch, () => state);
     const [[firstAction], [secondAction]] = dispatch.mock.calls;
 
@@ -725,7 +753,7 @@ describe(actions.disableTaModule, () => {
       moduleBank: { modules: { CS1010S: { semesterData: [] } } },
     };
     const dispatch = jest.fn();
-    const action = actions.disableTaModule(semester, 'CS1010S');
+    const action = disableTaModule(semester, 'CS1010S');
     action(dispatch, () => state);
     const [[firstAction], [secondAction]] = dispatch.mock.calls;
 

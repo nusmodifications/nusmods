@@ -11,6 +11,16 @@ export declare const SPECIAL_TERM_SEMESTERS: readonly [3, 4];
 export declare const academicCalendar: AcademicCalendar;
 export default academicCalendar;
 
+export declare const scraperPeriod: Readonly<{
+  academicYear: string;
+  semester: 1 | 2 | 3 | 4;
+}>;
+
+export declare function validateScraperPeriod(period: unknown): {
+  academicYear: string;
+  semester: 1 | 2 | 3 | 4;
+};
+
 export declare function subtractAcadYear(acadYear: string): string;
 
 export declare function getSemesterStart(acadYear: string, semester: number): Date | null;

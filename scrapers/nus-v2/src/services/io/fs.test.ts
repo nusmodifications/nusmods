@@ -1,4 +1,4 @@
-import * as fs from 'fs-extra';
+import { pathExists, readJSON } from 'fs-extra';
 import mockFs from 'mock-fs';
 import { subHours } from 'date-fns';
 
@@ -29,7 +29,7 @@ describe(getCacheFactory, () => {
     const cache = getCache<string>(CACHE_KEY);
     await cache.write('Some test data');
 
-    await expect(fs.readJSON(CACHE_PATH)).resolves.toEqual('Some test data');
+    await expect(readJSON(CACHE_PATH)).resolves.toEqual('Some test data');
   });
 
   test('should read from cache if it is fresh', async () => {
@@ -85,9 +85,9 @@ describe(getFileSystemWriter, () => {
 
     await persist.deleteModule('CS1010S');
 
-    await expect(fs.pathExists('2018-2019/modules/CS1010S.json')).resolves.toEqual(false);
-    await expect(fs.pathExists('2018-2019/semesters/1/CS1010S')).resolves.toEqual(false);
-    await expect(fs.pathExists('2018-2019/semesters/2/CS1010S')).resolves.toEqual(false);
+    await expect(pathExists('2018-2019/modules/CS1010S.json')).resolves.toEqual(false);
+    await expect(pathExists('2018-2019/semesters/1/CS1010S')).resolves.toEqual(false);
+    await expect(pathExists('2018-2019/semesters/2/CS1010S')).resolves.toEqual(false);
   });
 
   test('should return a list of all modules that exists', async () => {

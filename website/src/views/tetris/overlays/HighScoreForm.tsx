@@ -1,5 +1,5 @@
 import { last, sortBy } from 'lodash-es';
-import * as React from 'react';
+import React from 'react';
 import classnames from 'classnames';
 
 import { addScoreData, getScoreData, HIGH_SCORE_COUNT, ScoreEntry } from './score';

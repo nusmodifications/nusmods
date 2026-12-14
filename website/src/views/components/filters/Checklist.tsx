@@ -1,4 +1,4 @@
-import * as React from 'react';
+import React from 'react';
 import { RefinementDisplayItem } from 'types/views';
 import CheckboxItem from './CheckboxItem';
 
