@@ -6,6 +6,7 @@ import {
   postVenueFeedback,
   proposalCommentBody,
 } from './venue-feedback.js';
+import { parseProposalComment } from '../utils/venue-batch.js';
 
 const PROPOSAL_MARKER = '<!-- venue-proposal v1 -->';
 
@@ -106,6 +107,17 @@ describe('proposalCommentBody', () => {
     expect(body).not.toContain('openstreetmap.org');
     expect(body).not.toContain('"location"');
     expect(body).toContain('"floor": 3');
+  });
+
+  it('round-trips a marker-shaped room name through the batch parser', () => {
+    // An accepted submission whose room name contains the resolution marker
+    // must still parse as a proposal: the marker is only resolution metadata
+    // on a standalone line outside the fenced JSON.
+    const roomName = 'Lab <!-- venue-proposal-resolved -->';
+    const body = proposalCommentBody({ venue: 'COM1-B108', roomName, floor: 3 });
+    const parsed = parseProposalComment({ body, user: { login: 'x' } });
+    expect(parsed?.venue).toBe('COM1-B108');
+    expect(parsed?.patch).toEqual({ roomName, floor: 3 });
   });
 });
 

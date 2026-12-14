@@ -79,6 +79,29 @@ function getCodeBlock(text) {
 }
 
 /**
+ * True when the body carries the resolution marker as a STANDALONE line
+ * outside any fenced code block — the shape `open` stamps (appended after
+ * the JSON). Checking `includes` on the whole body instead would let a room
+ * name containing the marker (validation allows arbitrary printable text)
+ * masquerade as resolution metadata and silently swallow the proposal.
+ * @param {string} body
+ * @returns {boolean}
+ */
+function hasStandaloneResolvedMarker(body) {
+  let inCodeBlock = false;
+  for (const line of body.split('\n')) {
+    if (line.indexOf('```') === 0) {
+      inCodeBlock = !inCodeBlock;
+      continue;
+    }
+    if (!inCodeBlock && line.trim() === PROPOSAL_RESOLVED_MARKER) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
  * Parses one GitHub comment into a proposal, or null when the comment is not
  * a marked, valid proposal. The fenced block carries the full single-venue
  * object (`{"COM1-B108": {...}}`), unlike the issue-body format which omits
@@ -94,7 +117,7 @@ function parseProposalComment(comment) {
   if (typeof body !== 'string' || !body.includes(PROPOSAL_MARKER)) {
     return null;
   }
-  if (body.includes(PROPOSAL_RESOLVED_MARKER)) {
+  if (hasStandaloneResolvedMarker(body)) {
     return null;
   }
   const codeBlock = getCodeBlock(body);
@@ -490,7 +513,7 @@ function isSatisfiedByBaseline(proposal, venues) {
  */
 function resolutionDecision(freshComment, venues) {
   const body = freshComment?.body;
-  if (typeof body !== 'string' || body.includes(PROPOSAL_RESOLVED_MARKER)) {
+  if (typeof body !== 'string' || hasStandaloneResolvedMarker(body)) {
     return { action: 'skip' };
   }
   const parsed = parseProposalComment(freshComment);
@@ -504,6 +527,7 @@ module.exports = {
   PROPOSAL_MARKER,
   PROPOSAL_RESOLVED_MARKER,
   getCodeBlock,
+  hasStandaloneResolvedMarker,
   stableKey,
   parseLegacyIssueProposal,
   parseProposalComment,

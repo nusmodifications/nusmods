@@ -6,6 +6,7 @@ import {
   buildBodyIndex,
   computePatchedVenues,
   groupProposals,
+  hasStandaloneResolvedMarker,
   isSatisfiedByBaseline,
   parseLegacyIssueProposal,
   parsePrHeadInfo,
@@ -41,6 +42,19 @@ describe('parseProposalComment', () => {
       body: `${proposalComment('COM1-B108', { floor: 3 }, 'alice').body}\n<!-- venue-proposal-resolved -->`,
     };
     expect(parseProposalComment(resolved)).toBeNull();
+  });
+
+  it('does not treat a marker embedded in a room name as resolution', () => {
+    // The marker only counts as resolution metadata on a standalone line
+    // outside the fenced JSON; inside the block it is just text.
+    const tricky = proposalComment(
+      'COM1-B108',
+      { roomName: 'Lab <!-- venue-proposal-resolved -->' },
+      'alice',
+    );
+    const parsed = parseProposalComment(tricky);
+    expect(parsed?.venue).toBe('COM1-B108');
+    expect(parsed?.patch).toEqual({ roomName: 'Lab <!-- venue-proposal-resolved -->' });
   });
 
   it('ignores unmarked, unparseable or invalid comments', () => {
@@ -328,6 +342,19 @@ describe('parsePrHeadInfo', () => {
     expect(parsePrHeadInfo('not json')).toBeNull();
     expect(parsePrHeadInfo('null')).toBeNull();
     expect(parsePrHeadInfo('"master"')).toBeNull();
+  });
+});
+
+describe('hasStandaloneResolvedMarker', () => {
+  const marker = '<!-- venue-proposal-resolved -->';
+
+  it('recognises only standalone lines outside fenced blocks', () => {
+    expect(hasStandaloneResolvedMarker(`proposal body\n${marker}\n`)).toBe(true);
+    // Inside the fenced JSON: just text, never resolution metadata.
+    expect(hasStandaloneResolvedMarker(`\`\`\`json\n{"a": "${marker}"}\n\`\`\``)).toBe(false);
+    // Embedded mid-line: not standalone.
+    expect(hasStandaloneResolvedMarker(`text ${marker} more`)).toBe(false);
+    expect(hasStandaloneResolvedMarker('no marker here')).toBe(false);
   });
 });
 
