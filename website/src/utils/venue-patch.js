@@ -19,8 +19,27 @@ const SINGAPORE_BOUNDS = { minLat: 1.1, maxLat: 1.5, minLng: 103.5, maxLng: 104.
 
 const PATCH_KEYS = new Set(['roomName', 'floor', 'location']);
 
-// eslint-disable-next-line no-control-regex -- matches C0 controls + DEL; that is the point
-const CONTROL_CHARS_RE = /[\u0000-\u001f\u007f]/;
+/**
+ * True when `value` carries C0 controls (U+0000–U+001F) or DEL (U+007F).
+ * Matching them is the point — proposal text must not smuggle invisible
+ * control characters into venue data. An explicit code-point scan rather
+ * than a regex literal, so the intentional control-character matching needs
+ * no lint suppression.
+ * @param {string} value
+ * @returns {boolean}
+ */
+function hasControlChars(value) {
+  for (const char of value) {
+    const code = char.codePointAt(0);
+    if (code === undefined) {
+      continue;
+    }
+    if (code <= 0x1f || code === 0x7f) {
+      return true;
+    }
+  }
+  return false;
+}
 
 /**
  * @typedef {object} VenuePatch
@@ -77,7 +96,7 @@ function floorError(value, allowNull) {
     typeof value === 'string' &&
     value.trim() !== '' &&
     value.length <= 20 &&
-    !CONTROL_CHARS_RE.test(value)
+    !hasControlChars(value)
   ) {
     return null;
   }
@@ -122,7 +141,7 @@ function validatePatch(patch) {
       if (typeof room !== 'string' || room.trim() === '' || room.length > 120) {
         return 'roomName must be a 1-120 character string';
       }
-      if (CONTROL_CHARS_RE.test(room)) {
+      if (hasControlChars(room)) {
         return 'roomName must not contain control characters';
       }
     } else if (key === 'floor') {
