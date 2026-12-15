@@ -11,53 +11,101 @@
  *   keys on existing entries survive.
  */
 
-const {
+import {
   canonicalVenueCode,
   validateProposal,
   patchVenueEntry,
   caseVariantDuplicateGroups,
-} = require('./venue-patch.js');
+} from './venue-patch';
+import type { VenueEntry, VenuePatch } from './venue-patch';
 
 // Proposal comments carry a machine-readable marker so the batch script can
 // tell proposals apart from ordinary conversation and queue noise.
-const PROPOSAL_MARKER = '<!-- venue-proposal v1 -->';
+export const PROPOSAL_MARKER = '<!-- venue-proposal v1 -->';
 // Appended by the batch script once a proposal is resolved (already present
 // in venues.json): resolved comments are skipped everywhere — refresh,
 // carry-forward and the form's existing-proposal list — so a correction that
 // was merged (even by hand, then superseded by a later one) can never
 // resurface and revert it.
-const PROPOSAL_RESOLVED_MARKER = '<!-- venue-proposal-resolved -->';
+export const PROPOSAL_RESOLVED_MARKER = '<!-- venue-proposal-resolved -->';
+
+export type ProposalSource = {
+  id?: number;
+  login?: string;
+  association?: string;
+  url?: string;
+};
+
+export type ParsedProposal = {
+  venue: string;
+  patch: VenuePatch;
+  source: ProposalSource;
+};
+
+export type AppliedGroup = {
+  venue: string;
+  patch: VenuePatch;
+  sources: ProposalSource[];
+};
+
+export type ContestedEntry = {
+  venue: string;
+  patch: VenuePatch;
+  source: ProposalSource;
+};
+
+export type GroupedProposals = {
+  applied: Map<string, AppliedGroup>;
+  contested: Map<string, ContestedEntry[]>;
+};
+
+export type LegacyProposal = {
+  venue: string;
+  patch: VenuePatch;
+  issueNumber: number;
+  issueUrl: string;
+  author?: string;
+};
+
+export type IncompleteProposal = {
+  canonical: string;
+  venue: string;
+  patch: VenuePatch;
+};
+
+export type PrHeadInfo = {
+  headRefName: string;
+  isCrossRepository: boolean;
+  baseRefName: string;
+};
+
+export type ResolutionDecision = { action: 'stamp'; body: string } | { action: 'skip' };
 
 /**
  * Order-insensitive canonicalisation of a value for identity comparison:
  * objects compare by sorted keys, so { x, y } and { y, x } pins are the same
  * proposal. Used for contest detection (JSON.stringify alone would treat
  * differently-ordered but equivalent patches as distinct).
- * @param {unknown} value
- * @returns {string}
  */
-function stableKey(value) {
+export function stableKey(value: unknown): string {
   if (Array.isArray(value)) {
     return `[${value.map(stableKey).join(',')}]`;
   }
   if (value !== null && typeof value === 'object') {
-    return `{${Object.keys(value)
+    const record = value as Record<string, unknown>;
+    return `{${Object.keys(record)
       .sort()
-      .map((key) => `${JSON.stringify(key)}:${stableKey(value[key])}`)
+      .map((key) => `${JSON.stringify(key)}:${stableKey(record[key])}`)
       .join(',')}}`;
   }
   return JSON.stringify(value);
 }
 
-/**
- * Extracts the first fenced code block from a string, or undefined.
- * @param {string} text
- * @returns {string|undefined}
- */
-function getCodeBlock(text) {
+/** Extracts the first fenced code block from a string, or undefined. */
+export function getCodeBlock(text: unknown): string | undefined {
   if (typeof text !== 'string') return undefined;
   const lines = text.trim().split('\n');
-  const blocks = [];
+  const blocks: string[] = [];
   let currentBlock = '';
   let inCodeBlock = false;
   for (const line of lines) {
@@ -90,10 +138,8 @@ function getCodeBlock(text) {
  * one. Checking `includes` on the whole body would be worst of all: a room
  * name containing the marker (validation allows arbitrary printable text)
  * would masquerade as resolution and silently swallow the proposal.
- * @param {string} body
- * @returns {boolean}
  */
-function hasStandaloneResolvedMarker(body) {
+export function hasStandaloneResolvedMarker(body: string): boolean {
   const lines = body.split('\n');
   let inCodeBlock = false;
   for (const rawLine of lines) {
@@ -119,19 +165,26 @@ function hasStandaloneResolvedMarker(body) {
   return lines[lastIndex].trim() === PROPOSAL_RESOLVED_MARKER && lines[lastIndex - 1].trim() === '';
 }
 
+type RawComment = {
+  body?: unknown;
+  id?: unknown;
+  user?: { login?: unknown };
+  author_association?: unknown;
+  html_url?: unknown;
+};
+
 /**
  * Parses one GitHub comment into a proposal, or null when the comment is not
  * a marked, valid proposal. The fenced block carries the full single-venue
  * object (`{"COM1-B108": {...}}`), unlike the issue-body format which omits
  * the outer braces.
- * @param {unknown} comment
- * @returns {{ venue: string, patch: object, source: { login?: string, association?: string, url?: string } }|null}
  */
-function parseProposalComment(comment) {
+export function parseProposalComment(comment: unknown): ParsedProposal | null {
   if (typeof comment !== 'object' || comment === null) {
     return null;
   }
-  const body = comment.body;
+  const raw = comment as RawComment;
+  const body = raw.body;
   if (typeof body !== 'string' || !body.includes(PROPOSAL_MARKER)) {
     return null;
   }
@@ -141,7 +194,7 @@ function parseProposalComment(comment) {
   const codeBlock = getCodeBlock(body);
   if (!codeBlock) return null;
 
-  let parsed;
+  let parsed: unknown;
   try {
     parsed = JSON.parse(codeBlock);
   } catch {
@@ -155,10 +208,10 @@ function parseProposalComment(comment) {
     venue: proposal.venue,
     patch: proposal.patch,
     source: {
-      id: comment.id,
-      login: comment.user?.login,
-      association: comment.author_association,
-      url: comment.html_url,
+      id: typeof raw.id === 'number' ? raw.id : undefined,
+      login: typeof raw.user?.login === 'string' ? raw.user.login : undefined,
+      association: typeof raw.author_association === 'string' ? raw.author_association : undefined,
+      url: typeof raw.html_url === 'string' ? raw.html_url : undefined,
     },
   };
 }
@@ -169,12 +222,13 @@ function parseProposalComment(comment) {
  * blocks where the LAST one is the proposal (`"VENUE": {...}`, no outer
  * braces). Kept only so the first batch PR can carry over open corrections;
  * remove once no legacy issues remain open.
- * @param {unknown} body
- * @returns {{ venue: string, patch: object }|null}
  */
-function parseLegacyIssueProposal(body) {
+export function parseLegacyIssueProposal(body: unknown): {
+  venue: string;
+  patch: VenuePatch;
+} | null {
   if (typeof body !== 'string') return null;
-  const blocks = [];
+  const blocks: string[] = [];
   let currentBlock = '';
   let inCodeBlock = false;
   for (const line of body.trim().split('\n')) {
@@ -195,7 +249,7 @@ function parseLegacyIssueProposal(body) {
   const last = blocks[blocks.length - 1];
   if (!last) return null;
 
-  let parsed;
+  let parsed: unknown;
   try {
     parsed = JSON.parse(`{${last}}`);
   } catch {
@@ -210,12 +264,14 @@ function parseLegacyIssueProposal(body) {
  * Groups proposals by canonical venue code and splits them into what may be
  * applied (exactly one distinct patch per venue) and what is contested
  * (more than one distinct patch — maintainer selects, never auto-applied).
- * @param {{ venue: string, patch: object, source: object }[]} proposals chronological
- * @param {string[]} knownVenueCodes keys of the current venues.json
- * @returns {{ applied: Map<string, { venue: string, patch: object, sources: object[] }>, contested: Map<string, { venue: string, patch: object, source: object }[]> }}
+ * @param proposals chronological
+ * @param knownVenueCodes keys of the current venues.json
  */
-function groupProposals(proposals, knownVenueCodes) {
-  const byVenue = new Map();
+export function groupProposals(
+  proposals: ParsedProposal[],
+  knownVenueCodes: string[],
+): GroupedProposals {
+  const byVenue = new Map<string, ParsedProposal[]>();
   for (const proposal of proposals) {
     const canonical = canonicalVenueCode(proposal.venue, knownVenueCodes);
     const list = byVenue.get(canonical) ?? [];
@@ -223,18 +279,19 @@ function groupProposals(proposals, knownVenueCodes) {
     byVenue.set(canonical, list);
   }
 
-  const applied = new Map();
-  const contested = new Map();
+  const applied = new Map<string, AppliedGroup>();
+  const contested = new Map<string, ContestedEntry[]>();
   for (const [canonical, list] of byVenue) {
-    const distinct = new Map();
+    const distinct = new Map<string, ParsedProposal[]>();
     for (const proposal of list) {
       const key = stableKey(proposal.patch);
-      if (!distinct.has(key)) distinct.set(key, []);
-      distinct.get(key).push(proposal);
+      const group = distinct.get(key) ?? [];
+      group.push(proposal);
+      distinct.set(key, group);
     }
 
     if (distinct.size === 1) {
-      const group = distinct.values().next().value;
+      const [group] = [...distinct.values()];
       applied.set(canonical, {
         venue: group[0].venue,
         patch: group[0].patch,
@@ -255,11 +312,11 @@ function groupProposals(proposals, knownVenueCodes) {
  * Routes proposals for venues with legacy case-variant duplicate keys (eg.
  * both i3-0344 and I3-0344 in venues.json) into the contested list: there is
  * no safe way to pick which key a correction targets, so a human decides.
- * @param {ReturnType<typeof groupProposals>} grouped
- * @param {Record<string, object>} venues
- * @returns {ReturnType<typeof groupProposals>}
  */
-function routeCaseAmbiguous(grouped, venues) {
+export function routeCaseAmbiguous(
+  grouped: GroupedProposals,
+  venues: Record<string, VenueEntry>,
+): GroupedProposals {
   const ambiguous = new Set(
     caseVariantDuplicateGroups(venues)
       .flat()
@@ -269,7 +326,7 @@ function routeCaseAmbiguous(grouped, venues) {
     return grouped;
   }
 
-  const applied = new Map();
+  const applied = new Map<string, AppliedGroup>();
   const contested = new Map(grouped.contested);
   for (const [canonical, entry] of grouped.applied) {
     if (!ambiguous.has(canonical.toLowerCase())) {
@@ -292,14 +349,16 @@ function routeCaseAmbiguous(grouped, venues) {
  * venues.json entry (roomName is required by the Venue type and read
  * unguarded by venue search), so it is reported as incomplete instead of
  * applied. Partial patches against complete existing entries are fine.
- * @param {Map<string, { venue: string, patch: object }>} applied
- * @param {Record<string, object>} venues current venues.json contents
- * @returns {{ venues: Record<string, object>, newKeys: string[], incomplete: { canonical: string, venue: string, patch: object }[] }}
+ * @param applied grouped applied proposals
+ * @param venues current venues.json contents
  */
-function computePatchedVenues(applied, venues) {
-  const next = { ...venues };
-  const newKeys = [];
-  const incomplete = [];
+export function computePatchedVenues(
+  applied: Map<string, { venue: string; patch: VenuePatch }>,
+  venues: Record<string, VenueEntry>,
+): { venues: Record<string, VenueEntry>; newKeys: string[]; incomplete: IncompleteProposal[] } {
+  const next: Record<string, VenueEntry> = { ...venues };
+  const newKeys: string[] = [];
+  const incomplete: IncompleteProposal[] = [];
   for (const [canonical, entry] of applied) {
     const existingKey =
       venues[canonical] !== undefined
@@ -326,12 +385,18 @@ function computePatchedVenues(applied, venues) {
  * Renders the review index for the batch PR body: one section per venue with
  * provenance and the applied patch (or the contested options) plus a map
  * link, so the maintainer's verify-against-source pass is one screen.
- * @param {ReturnType<typeof groupProposals>} grouped
- * @param {Record<string, object>} venues
- * @param {{ legacy?: { venue: string, patch: object, issueNumber: number, issueUrl: string, author?: string }[], incomplete?: { venue: string, patch: object }[] }} [extras] open corrections from the pre-batch flow and incomplete new-venue proposals, both carried over for manual review (never applied automatically)
- * @returns {string}
+ * @param extras open corrections from the pre-batch flow and incomplete
+ *   new-venue proposals, both carried over for manual review (never applied
+ *   automatically)
  */
-function buildBodyIndex(grouped, venues, extras = {}) {
+export function buildBodyIndex(
+  grouped: GroupedProposals,
+  venues: Record<string, VenueEntry>,
+  extras: {
+    legacy?: LegacyProposal[];
+    incomplete?: { venue: string; patch: VenuePatch }[];
+  } = {},
+): string {
   const { legacy = [], incomplete = [] } = extras;
   const lines = ['## Venue batch review index', ''];
   lines.push(
@@ -423,11 +488,11 @@ function buildBodyIndex(grouped, venues, extras = {}) {
  * Staged file names that are NOT batch data files. `open` refuses to commit
  * when this is non-empty, so unrelated staged work can never ride into the
  * public batch branch. Pure so the guarantee is unit-testable.
- * @param {string[]} staged repo-relative paths currently staged
- * @param {string[]} allowed the only paths a batch commit may contain
- * @returns {string[]} the unexpected paths
+ * @param staged repo-relative paths currently staged
+ * @param allowed the only paths a batch commit may contain
+ * @returns the unexpected paths
  */
-function unexpectedStagedFiles(staged, allowed) {
+export function unexpectedStagedFiles(staged: string[], allowed: string[]): string[] {
   return staged.filter((file) => !allowed.includes(file));
 }
 
@@ -436,24 +501,26 @@ function unexpectedStagedFiles(staged, allowed) {
  * output. gh prints a single object for `pr view` (an array for `pr list`);
  * accept both so a shape change cannot take `open` down, and return null
  * for anything unusable. Pure so the CLI parsing is unit-testable.
- * @param {string} json
- * @returns {{ headRefName: string, isCrossRepository: boolean, baseRefName: string }|null}
  */
-function parsePrHeadInfo(json) {
-  let parsed;
+export function parsePrHeadInfo(json: string): PrHeadInfo | null {
+  let parsed: unknown;
   try {
     parsed = JSON.parse(json);
   } catch {
     return null;
   }
-  const info = Array.isArray(parsed) ? parsed[0] : parsed;
+  const info: unknown = Array.isArray(parsed) ? parsed[0] : parsed;
   if (info === null || typeof info !== 'object') {
     return null;
   }
+  const { headRefName, isCrossRepository, baseRefName } = info as Record<string, unknown>;
+  if (typeof headRefName !== 'string') {
+    return null;
+  }
   return {
-    headRefName: info.headRefName,
-    isCrossRepository: info.isCrossRepository === true,
-    baseRefName: info.baseRefName,
+    headRefName,
+    isCrossRepository: isCrossRepository === true,
+    baseRefName: typeof baseRefName === 'string' ? baseRefName : '',
   };
 }
 
@@ -463,10 +530,12 @@ function parsePrHeadInfo(json) {
  * (a head that IS the base would rewrite it). A fork PR's branch lives in
  * the fork — pushing it to origin would silently miss the PR (or worse,
  * target a same-named origin branch). Pure so the guard is unit-testable.
- * @param {{ headRefName: string, isCrossRepository: boolean, baseRefName?: string }} pr
- * @returns {{ ok: true, branch: string } | { ok: false, reason: string }}
  */
-function batchPrPushTarget(pr) {
+export function batchPrPushTarget(pr: {
+  headRefName: string;
+  isCrossRepository: boolean;
+  baseRefName?: string;
+}): { ok: true; branch: string } | { ok: false; reason: string } {
   if (pr.isCrossRepository) {
     return {
       ok: false,
@@ -496,11 +565,11 @@ function batchPrPushTarget(pr) {
  * first, mirroring canonicalVenueCode: a case-variant duplicate must not be
  * judged against the wrong twin. Shared by the batch script and the intake
  * endpoint so the two agree on what is already done.
- * @param {{ venue: string, patch: Record<string, unknown> }} proposal
- * @param {Record<string, any>} venues
- * @returns {boolean}
  */
-function isSatisfiedByBaseline(proposal, venues) {
+export function isSatisfiedByBaseline(
+  proposal: { venue: string; patch: VenuePatch },
+  venues: Record<string, VenueEntry>,
+): boolean {
   const key =
     venues[proposal.venue] !== undefined
       ? proposal.venue
@@ -511,7 +580,8 @@ function isSatisfiedByBaseline(proposal, venues) {
   const existing = venues[key];
   return Object.entries(proposal.patch).every(([field, value]) => {
     if (field === 'location') {
-      return existing.location?.x === value.x && existing.location?.y === value.y;
+      const loc = value as { x?: number; y?: number } | null | undefined;
+      return existing.location?.x === loc?.x && existing.location?.y === loc?.y;
     }
     return existing[field] === value;
   });
@@ -525,11 +595,12 @@ function isSatisfiedByBaseline(proposal, venues) {
  * something else) yields "skip" — the proposal stays pending. Pure, so the
  * orchestration's safety rules are unit-testable; the caller does the GET
  * and PATCH around it.
- * @param {{ body?: unknown }|null} freshComment the comment as just fetched
- * @param {Record<string, any>} venues baseline venues.json contents
- * @returns {{ action: 'stamp', body: string } | { action: 'skip' }}
+ * @param freshComment the comment as just fetched
  */
-function resolutionDecision(freshComment, venues) {
+export function resolutionDecision(
+  freshComment: { body?: unknown } | null,
+  venues: Record<string, VenueEntry>,
+): ResolutionDecision {
   const body = freshComment?.body;
   if (typeof body !== 'string' || hasStandaloneResolvedMarker(body)) {
     return { action: 'skip' };
@@ -540,22 +611,3 @@ function resolutionDecision(freshComment, venues) {
   }
   return { action: 'stamp', body };
 }
-
-module.exports = {
-  PROPOSAL_MARKER,
-  PROPOSAL_RESOLVED_MARKER,
-  getCodeBlock,
-  hasStandaloneResolvedMarker,
-  stableKey,
-  parseLegacyIssueProposal,
-  parseProposalComment,
-  parsePrHeadInfo,
-  groupProposals,
-  routeCaseAmbiguous,
-  computePatchedVenues,
-  buildBodyIndex,
-  unexpectedStagedFiles,
-  batchPrPushTarget,
-  isSatisfiedByBaseline,
-  resolutionDecision,
-};

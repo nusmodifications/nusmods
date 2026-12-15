@@ -5,8 +5,8 @@ import {
   getVenueProposals,
   postVenueFeedback,
   proposalCommentBody,
-} from './venue-feedback.js';
-import { parseProposalComment } from '../utils/venue-batch.js';
+} from './venue-feedback';
+import { parseProposalComment } from '../utils/venue-batch';
 
 const PROPOSAL_MARKER = '<!-- venue-proposal v1 -->';
 

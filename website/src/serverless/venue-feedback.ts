@@ -12,19 +12,28 @@
  * the batch PR.
  */
 
-const { canonicalVenueCode, validateSubmission } = require('../utils/venue-patch.js');
-const {
-  PROPOSAL_MARKER,
-  isSatisfiedByBaseline,
-  parseProposalComment,
-} = require('../utils/venue-batch.js');
-const venuesJson = require('../data/venues.json');
+import { canonicalVenueCode, validateSubmission } from '../utils/venue-patch';
+import type { Submission, VenueEntry, VenuePatch } from '../utils/venue-patch';
+import { PROPOSAL_MARKER, isSatisfiedByBaseline, parseProposalComment } from '../utils/venue-batch';
+import type { ParsedProposal } from '../utils/venue-batch';
+import type { Handler } from './handler';
+import venuesJson from '../data/venues.json';
+
+const venues = venuesJson as unknown as Record<string, VenueEntry>;
 
 const REPO = 'nusmodifications/nusmods';
 const API = `https://api.github.com/repos/${REPO}`;
 const ACTIVE_LABEL = 'venue-batch-active';
 const QUEUE_LABEL = 'venue-batch-queue';
 const QUEUE_ISSUE_TITLE = 'Venue batch queue';
+
+type GhIssue = {
+  number: number;
+  pull_request?: unknown;
+  html_url?: string;
+  user?: { login?: string };
+  body?: unknown;
+};
 
 // Every improve-form view would otherwise fan out to GitHub with the
 // privileged token; a burst of views (or a scripted loop) could exhaust the
@@ -34,14 +43,14 @@ const QUEUE_ISSUE_TITLE = 'Venue batch queue';
 // per-venue) bounds memory regardless of how many distinct venues are
 // queried, and one scan per TTL serves every venue.
 const PROPOSAL_CACHE_TTL_MS = 30_000;
-let proposalCorpus = null; // { parsed, expiresAt }
+let proposalCorpus: { parsed: ParsedProposal[]; expiresAt: number } | null = null;
 
 /** Test hook: drop the per-instance proposal cache. */
-function clearProposalCache() {
+export function clearProposalCache() {
   proposalCorpus = null;
 }
 
-function headers() {
+function headers(): Record<string, string> {
   if (!process.env.GITHUB_API_TOKEN) {
     throw new Error('GITHUB_API_TOKEN is required');
   }
@@ -52,7 +61,7 @@ function headers() {
   };
 }
 
-async function gh(pathname, options = {}) {
+async function gh<T = unknown>(pathname: string, options: RequestInit = {}): Promise<T> {
   const res = await fetch(`${API}${pathname}`, {
     ...options,
     headers: { ...headers(), ...options.headers },
@@ -60,17 +69,17 @@ async function gh(pathname, options = {}) {
   if (!res.ok) {
     throw new Error(`GitHub API responded with ${res.status} for ${pathname}`);
   }
-  return res.json();
+  return (await res.json()) as T;
 }
 
-async function ghPaginated(pathname) {
-  const items = [];
+async function ghPaginated(pathname: string): Promise<GhIssue[]> {
+  const items: GhIssue[] = [];
   const separator = pathname.includes('?') ? '&' : '?';
   // 50 pages x 100 = 5000 comments per source; the guard catches runaway
   // pagination rather than capping realistic batch PRs.
   const maxPages = 50;
   for (let page = 1; page <= maxPages; page++) {
-    const batch = await gh(`${pathname}${separator}per_page=100&page=${page}`);
+    const batch = await gh<GhIssue[]>(`${pathname}${separator}per_page=100&page=${page}`);
     if (!Array.isArray(batch)) {
       throw new Error(`expected a JSON array from ${pathname}`);
     }
@@ -82,7 +91,7 @@ async function ghPaginated(pathname) {
   throw new Error(`pagination truncated after ${maxPages} pages for ${pathname}`);
 }
 
-async function findActiveBatchPr() {
+async function findActiveBatchPr(): Promise<GhIssue | null> {
   const issues = await ghPaginated(`/issues?labels=${encodeURIComponent(ACTIVE_LABEL)}&state=open`);
   return issues.find((issue) => issue.pull_request) ?? null;
 }
@@ -92,7 +101,7 @@ async function findActiveBatchPr() {
 // on a closed predecessor is visible to reporters instead of being
 // re-submitted. The 30s corpus cache amortises the extra reads.
 const MAX_BATCH_PRS_SCANNED = 10;
-async function findBatchPrs() {
+async function findBatchPrs(): Promise<GhIssue[]> {
   const issues = await ghPaginated(`/issues?labels=${encodeURIComponent(ACTIVE_LABEL)}&state=all`);
   return issues
     .filter((issue) => issue.pull_request)
@@ -100,7 +109,7 @@ async function findBatchPrs() {
     .slice(0, MAX_BATCH_PRS_SCANNED);
 }
 
-async function findQueueIssue() {
+async function findQueueIssue(): Promise<GhIssue | null> {
   const issues = await ghPaginated(`/issues?labels=${encodeURIComponent(QUEUE_LABEL)}&state=open`);
   // Oldest first: two concurrent submissions can race two queue issues into
   // existence; always posting to the oldest keeps proposals together.
@@ -109,8 +118,8 @@ async function findQueueIssue() {
   );
 }
 
-async function createQueueIssue() {
-  return gh('/issues', {
+async function createQueueIssue(): Promise<GhIssue> {
+  return gh<GhIssue>('/issues', {
     method: 'POST',
     body: JSON.stringify({
       title: QUEUE_ISSUE_TITLE,
@@ -125,25 +134,21 @@ async function createQueueIssue() {
  * raced one into existence first, and the oldest queue issue must win so
  * proposals stay together.
  */
-async function createQueueIssueAndPickOldest() {
+async function createQueueIssueAndPickOldest(): Promise<GhIssue> {
   const created = await createQueueIssue();
   return (await findQueueIssue()) ?? created;
 }
 
-/**
- * Builds the marked proposal comment body for a submission.
- * @param {{ venue: string, roomName?: string, floor?: number, latitude?: number, longitude?: number }} submission
- * @returns {string}
- */
-function proposalCommentBody(submission) {
-  const patch = {};
+/** Builds the marked proposal comment body for a submission. */
+export function proposalCommentBody(submission: Submission): string {
+  const patch: VenuePatch = {};
   if (submission.roomName !== undefined) {
     patch.roomName = submission.roomName;
   }
   if (submission.floor !== undefined) {
     patch.floor = submission.floor;
   }
-  if (submission.latitude !== undefined) {
+  if (submission.latitude !== undefined && submission.longitude !== undefined) {
     patch.location = { x: submission.longitude, y: submission.latitude };
   }
 
@@ -156,8 +161,7 @@ function proposalCommentBody(submission) {
   return lines.join('\n');
 }
 
-/** @type {import('./handler').Handler} */
-async function postVenueFeedback(req, res) {
+export const postVenueFeedback: Handler = async (req, res) => {
   const validation = validateSubmission(req.body);
   if (!validation.valid) {
     res.status(400).json({ error: validation.error });
@@ -182,25 +186,23 @@ async function postVenueFeedback(req, res) {
 
   // A fresh proposal must show up immediately, not after the cache TTL.
   clearProposalCache();
-}
+};
 
-/** @type {import('./handler').Handler} */
-async function getVenueProposals(req, res) {
+export const getVenueProposals: Handler = async (req, res) => {
   const venue = req.query.venue;
   if (typeof venue !== 'string' || venue.length === 0 || venue.length > 40) {
     res.status(400).json({ error: 'venue query parameter is required' });
     return;
   }
 
-  const knownCodes = Object.keys(venuesJson);
+  const knownCodes = Object.keys(venues);
   const canonical = canonicalVenueCode(venue, knownCodes);
 
   if (!proposalCorpus || proposalCorpus.expiresAt <= Date.now()) {
-    const sources = [];
+    const sources: unknown[] = [];
     // Scan the same scope the batch flow carries forward over (recent batch
     // PRs in any state), so a proposal still pending on a closed predecessor
-    // is visible to reporters instead of being re-submitted. The 30s corpus
-    // cache amortises the extra reads.
+    // is visible to reporters instead of being re-submitted.
     for (const pr of await findBatchPrs()) {
       sources.push(...(await ghPaginated(`/issues/${pr.number}/comments`)));
     }
@@ -219,7 +221,7 @@ async function getVenueProposals(req, res) {
         .filter((proposal) => proposal !== null)
         // Already reflected in venues.json: not an "existing proposal" the
         // reporter needs to see (same rule the batch script applies).
-        .filter((proposal) => !isSatisfiedByBaseline(proposal, venuesJson)),
+        .filter((proposal) => !isSatisfiedByBaseline(proposal, venues)),
       expiresAt: Date.now() + PROPOSAL_CACHE_TTL_MS,
     };
   }
@@ -235,12 +237,6 @@ async function getVenueProposals(req, res) {
     }));
 
   res.json({ proposals });
-}
-
-module.exports = {
-  postVenueFeedback,
-  getVenueProposals,
-  proposalCommentBody,
-  findActiveBatchPr,
-  clearProposalCache,
 };
+
+export { findActiveBatchPr };

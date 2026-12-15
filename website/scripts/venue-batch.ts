@@ -30,14 +30,14 @@
  * The venue-batch-active and venue-batch-queue labels are created
  * idempotently on `open`.
  *
- * Usage: node scripts/venue-batch.js refresh|open   (any cwd)
+ * Usage: pnpm exec tsx scripts/venue-batch.ts refresh|open   (any cwd)
  */
 
-const { execFileSync } = require('child_process');
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
-const {
+import { execFileSync } from 'child_process';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+import {
   parseLegacyIssueProposal,
   parseProposalComment,
   parsePrHeadInfo,
@@ -50,7 +50,31 @@ const {
   batchPrPushTarget,
   isSatisfiedByBaseline,
   PROPOSAL_RESOLVED_MARKER,
-} = require('../src/utils/venue-batch.js');
+} from '../src/utils/venue-batch';
+import type {
+  GroupedProposals,
+  IncompleteProposal,
+  LegacyProposal,
+  ParsedProposal,
+  PrHeadInfo,
+} from '../src/utils/venue-batch';
+import type { VenueEntry } from '../src/utils/venue-patch';
+
+type GhIssue = {
+  number: number;
+  pull_request?: unknown;
+  html_url?: string;
+  user?: { login?: string };
+  body?: unknown;
+};
+
+type GhComment = {
+  id?: number;
+  body?: string;
+  user?: { login?: string };
+  author_association?: string;
+  html_url?: string;
+};
 
 const REPO = 'nusmodifications/nusmods';
 const API = `https://api.github.com/repos/${REPO}`;
@@ -70,7 +94,7 @@ const INDEX_PATH = path.join(os.tmpdir(), 'venue-batch-index.md');
 // exists to catch runaway pagination, not to cap realistic batch PRs.
 const MAX_PAGES = 50;
 
-function headers() {
+function headers(): Record<string, string> {
   if (!process.env.GITHUB_TOKEN) {
     throw new Error('GITHUB_TOKEN is required');
   }
@@ -81,7 +105,7 @@ function headers() {
   };
 }
 
-async function gh(pathname, options = {}) {
+async function gh<T = unknown>(pathname: string, options: RequestInit = {}): Promise<T> {
   const res = await fetch(`${API}${pathname}`, {
     ...options,
     headers: { ...headers(), ...options.headers },
@@ -89,14 +113,14 @@ async function gh(pathname, options = {}) {
   if (!res.ok) {
     throw new Error(`GitHub API responded with ${res.status} for ${pathname}`);
   }
-  return res.json();
+  return (await res.json()) as T;
 }
 
-async function ghPaginated(pathname) {
-  const items = [];
+async function ghPaginated<T>(pathname: string): Promise<T[]> {
+  const items: T[] = [];
   const separator = pathname.includes('?') ? '&' : '?';
   for (let page = 1; page <= MAX_PAGES; page++) {
-    const batch = await gh(`${pathname}${separator}per_page=100&page=${page}`);
+    const batch = await gh<T[]>(`${pathname}${separator}per_page=100&page=${page}`);
     if (!Array.isArray(batch)) {
       throw new Error(`expected a JSON array from ${pathname}`);
     }
@@ -112,17 +136,19 @@ async function ghPaginated(pathname) {
  * venues.json straight from origin/master: the single trusted baseline for
  * every diff, so a stale or patched working copy can never leak into a batch.
  */
-function loadBaselineVenues() {
+function loadBaselineVenues(): Record<string, VenueEntry> {
   const json = execFileSync('git', ['show', `origin/master:${VENUES_REL_PATH}`], {
     cwd: REPO_ROOT,
     encoding: 'utf-8',
     maxBuffer: 32 * 1024 * 1024,
   });
-  return JSON.parse(json);
+  return JSON.parse(json) as Record<string, VenueEntry>;
 }
 
-async function findActiveBatchPr() {
-  const issues = await ghPaginated(`/issues?labels=${encodeURIComponent(ACTIVE_LABEL)}&state=open`);
+async function findActiveBatchPr(): Promise<GhIssue | null> {
+  const issues = await ghPaginated<GhIssue>(
+    `/issues?labels=${encodeURIComponent(ACTIVE_LABEL)}&state=open`,
+  );
   const prs = issues.filter((issue) => issue.pull_request);
   if (prs.length > 1) {
     console.error(`⚠ ${prs.length} active batch PRs; using #${prs[0].number}`);
@@ -138,44 +164,53 @@ async function findActiveBatchPr() {
  * no-ops, and resolved ones get a marker (see markResolved).
  */
 const MAX_BATCH_PRS_READ = 10;
-async function findBatchPrs() {
-  const issues = await ghPaginated(`/issues?labels=${encodeURIComponent(ACTIVE_LABEL)}&state=all`);
+async function findBatchPrs(): Promise<GhIssue[]> {
+  const issues = await ghPaginated<GhIssue>(
+    `/issues?labels=${encodeURIComponent(ACTIVE_LABEL)}&state=all`,
+  );
   return issues
     .filter((issue) => issue.pull_request)
     .sort((a, b) => b.number - a.number)
     .slice(0, MAX_BATCH_PRS_READ);
 }
 
-function isPullRequestless(issue) {
+function isPullRequestless(issue: GhIssue): boolean {
   return !issue.pull_request;
 }
 
-async function findQueueIssues() {
-  const issues = await ghPaginated(`/issues?labels=${encodeURIComponent(QUEUE_LABEL)}&state=open`);
+async function findQueueIssues(): Promise<GhIssue[]> {
+  const issues = await ghPaginated<GhIssue>(
+    `/issues?labels=${encodeURIComponent(QUEUE_LABEL)}&state=open`,
+  );
   // Oldest first: concurrent intake can race two queue issues into existence;
   // always posting to the oldest keeps proposals in one place.
   return issues.filter(isPullRequestless).sort((a, b) => a.number - b.number);
 }
 
-// isSatisfiedByBaseline lives in venue-batch.js, shared with the intake
+// isSatisfiedByBaseline lives in venue-batch, shared with the intake
 // endpoint so both agree on what is already reflected in venues.json.
 
-async function collectProposals(venues) {
+async function collectProposals(venues: Record<string, VenueEntry>): Promise<{
+  relevant: ParsedProposal[];
+  resolvedCandidates: { id: unknown; body: unknown }[];
+}> {
   const batchPrs = await findBatchPrs();
-  const sources = [];
+  const sources: GhComment[] = [];
   for (const pr of batchPrs) {
-    sources.push(...(await ghPaginated(`/issues/${pr.number}/comments`)));
+    sources.push(...(await ghPaginated<GhComment>(`/issues/${pr.number}/comments`)));
   }
   for (const issue of await findQueueIssues()) {
-    sources.push(...(await ghPaginated(`/issues/${issue.number}/comments`)));
+    sources.push(...(await ghPaginated<GhComment>(`/issues/${issue.number}/comments`)));
   }
 
   const parsed = sources
     .map((comment) => ({ comment, proposal: parseProposalComment(comment) }))
-    .filter((entry) => entry.proposal !== null);
+    .filter(
+      (entry): entry is { comment: GhComment; proposal: ParsedProposal } => entry.proposal !== null,
+    );
 
-  const relevant = [];
-  const resolvedCandidates = [];
+  const relevant: ParsedProposal[] = [];
+  const resolvedCandidates: { id: unknown; body: unknown }[] = [];
   for (const { comment, proposal } of parsed) {
     if (isSatisfiedByBaseline(proposal, venues)) {
       // Already in venues.json: never apply, and remember to mark it
@@ -199,9 +234,11 @@ async function collectProposals(venues) {
  * Open corrections from the pre-batch `venue data` issue flow, for the
  * carry-over section of the review index. Never applied automatically.
  */
-async function collectLegacyProposals() {
-  const issues = await ghPaginated(`/issues?labels=${encodeURIComponent(LEGACY_LABEL)}&state=open`);
-  const legacy = [];
+async function collectLegacyProposals(): Promise<LegacyProposal[]> {
+  const issues = await ghPaginated<GhIssue>(
+    `/issues?labels=${encodeURIComponent(LEGACY_LABEL)}&state=open`,
+  );
+  const legacy: LegacyProposal[] = [];
   for (const issue of issues) {
     if (issue.pull_request || SKIP_LEGACY_ISSUES.has(issue.number)) continue;
     const proposal = parseLegacyIssueProposal(issue.body);
@@ -209,14 +246,24 @@ async function collectLegacyProposals() {
     legacy.push({
       ...proposal,
       issueNumber: issue.number,
-      issueUrl: issue.html_url,
+      issueUrl: issue.html_url ?? '',
       author: issue.user?.login,
     });
   }
   return legacy;
 }
 
-async function refresh() {
+type RefreshResult = {
+  venues: Record<string, VenueEntry>;
+  grouped: GroupedProposals;
+  patched: Record<string, VenueEntry>;
+  newKeys: string[];
+  incomplete: IncompleteProposal[];
+  legacy: LegacyProposal[];
+  resolvedCandidates: { id: unknown; body: unknown }[];
+};
+
+async function refresh(): Promise<RefreshResult> {
   // Baseline freshness matters even for a standalone refresh: origin/master
   // may be stale between pulls.
   execFileSync('git', ['fetch', 'origin', 'master'], { cwd: REPO_ROOT, stdio: 'ignore' });
@@ -329,14 +376,14 @@ async function open() {
  * different branch by hand, and updates must go to the branch it watches —
  * but only when that branch lives in this repo (see batchPrPushTarget).
  */
-function activePrHead(prNumber) {
+function activePrHead(prNumber: number): PrHeadInfo {
   const json = execFileSync(
     'gh',
     ['pr', 'view', String(prNumber), '--json', 'headRefName,isCrossRepository,baseRefName'],
     { cwd: REPO_ROOT, encoding: 'utf-8' },
   ).trim();
   const info = parsePrHeadInfo(json);
-  if (info === null || typeof info.headRefName !== 'string' || info.headRefName === '') {
+  if (info === null || info.headRefName === '') {
     throw new Error(`gh pr view #${prNumber} returned no usable head info`);
   }
   return info;
@@ -355,15 +402,21 @@ function activePrHead(prNumber) {
  * and a PR edit) the author may have edited the comment into a different
  * proposal — that edit stays pending, never stamped resolved.
  */
-async function markResolved(resolvedCandidates, venues) {
+async function markResolved(
+  resolvedCandidates: { id: unknown; body: unknown }[],
+  venues: Record<string, VenueEntry>,
+) {
   let failures = 0;
   for (const { id } of resolvedCandidates) {
     if (typeof id !== 'number') {
       continue;
     }
     try {
-      const fresh = await gh(`/issues/comments/${id}`);
-      const decision = resolutionDecision(fresh, venues);
+      const fresh = await gh<unknown>(`/issues/comments/${id}`);
+      const decision = resolutionDecision(
+        fresh === null || typeof fresh !== 'object' ? null : (fresh as { body?: unknown }),
+        venues,
+      );
       if (decision.action === 'skip') {
         // Edited since the scan (or already marked / no longer a proposal):
         // leave it pending.

@@ -1,4 +1,4 @@
-import { getVenueProposals, postVenueFeedback } from '../src/serverless/venue-feedback.js';
+import { getVenueProposals, postVenueFeedback } from '../src/serverless/venue-feedback';
 import {
   createRouteHandler,
   defaultFallback,
