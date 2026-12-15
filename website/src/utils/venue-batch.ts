@@ -197,27 +197,35 @@ function ledgerBlockLines(entries: ResolvedLedgerEntry[]): string[] {
 type LedgerSpan = { marker: number; open: number; close: number };
 
 /**
- * Every marker+fence span in the body. The writer's exact block shape is
- * required: the opening fence must be the ADJACENT line and read exactly
- * ```json, the closing fence a bare ```. A marker followed by anything else
- * is prose, not a ledger block: no unbounded fence search, no consuming
- * nested or unrelated fences. Duplicate or malformed blocks can still exist
- * (hand edits, interrupted writes): parsing MERGES all parseable ones so no
+ * Every marker+fence span in the body. The writer's exact block lines are
+ * required — the marker, an opening fence on the very next line reading
+ * ```json, and a closing fence reading ``` — compared after removing only a
+ * terminal \r (CRLF compatibility). Indentation or trailing whitespace on
+ * any block line makes it distinguishable from writer output: foreign
+ * content, never consumed. A marker followed by anything else is prose, not
+ * a ledger block: no unbounded fence search, no consuming nested or
+ * unrelated fences. Duplicate or malformed blocks can still exist (hand
+ * edits, interrupted writes): parsing MERGES all parseable ones so no
  * history is discarded, and writing consolidates them surgically — see
  * withResolvedLedgerEntry.
  */
 function findLedgerSpans(lines: string[]): LedgerSpan[] {
+  // Writer output uses exact lines; only a terminal \r (CRLF) is tolerated.
+  const stripCR = (line: string) => line.replace(/\r$/, '');
+  const isMarker = (line: string) => stripCR(line) === RESOLVED_LEDGER_MARKER;
+  const isOpeningFence = (line: string) => stripCR(line) === '```json';
+  const isClosingFence = (line: string) => stripCR(line) === '```';
   const spans: LedgerSpan[] = [];
   for (let marker = 0; marker < lines.length; marker++) {
-    if (lines[marker].trim() !== RESOLVED_LEDGER_MARKER) continue;
+    if (!isMarker(lines[marker])) continue;
     // Orphan marker (next line is not the writer's opening fence): carries
     // no block; the writer drops just the marker line.
-    if (marker + 1 >= lines.length || lines[marker + 1].trimEnd() !== '```json') {
+    if (marker + 1 >= lines.length || !isOpeningFence(lines[marker + 1])) {
       spans.push({ marker, open: -1, close: -1 });
       continue;
     }
     const open = marker + 1;
-    const close = lines.findIndex((line, index) => index > open && line.trim() === '```');
+    const close = lines.findIndex((line, index) => index > open && isClosingFence(line));
     spans.push({ marker, open, close });
   }
   return spans;

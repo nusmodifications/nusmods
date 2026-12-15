@@ -616,6 +616,55 @@ describe('resolution ledger', () => {
     expect(result).not.toContain('null');
   });
 
+  it('rejects fences that are not the writer exact lines', () => {
+    // Security re-verification MEDIUM: trailing whitespace on the opening
+    // fence or an indented closing fence are distinguishable from writer
+    // output — a foreign block fronted by a stray marker is never
+    // consolidated, even when it carries a valid-looking entry.
+    const entry = JSON.stringify({ id: 1, digest: 'a'.repeat(64) });
+
+    const indentedClose = [RESOLVED_LEDGER_MARKER, '```json', `[${entry}, 0]`, '    ```'].join(
+      '\n',
+    );
+    const r1 = withResolvedLedgerEntry(indentedClose, { id: 2, digest: 'b'.repeat(64) });
+    expect(r1).toContain(entry);
+    expect(parseResolvedLedger(r1)).toEqual([{ id: 2, digest: 'b'.repeat(64) }]);
+
+    const trailingOpen = [RESOLVED_LEDGER_MARKER, '```json  ', `[${entry}, 0]`, '```'].join('\n');
+    const r2 = withResolvedLedgerEntry(trailingOpen, { id: 3, digest: 'c'.repeat(64) });
+    expect(r2).toContain(entry);
+    expect(parseResolvedLedger(r2)).toEqual([{ id: 3, digest: 'c'.repeat(64) }]);
+  });
+
+  it('accepts CRLF line endings (terminal \\r only)', () => {
+    // Exact-line comparison strips only a terminal \r, so a CRLF body still
+    // round-trips while indented or trailing-whitespace lines stay foreign.
+    const digest = 'b'.repeat(64);
+    const crlf = [
+      RESOLVED_LEDGER_MARKER,
+      '```json',
+      JSON.stringify([{ id: 1, digest }], null, 2),
+      '```',
+    ].join('\r\n');
+    expect(parseResolvedLedger(crlf)).toEqual([{ id: 1, digest }]);
+
+    const result = withResolvedLedgerEntry(crlf, { id: 2, digest: 'c'.repeat(64) });
+    expect(parseResolvedLedger(result)).toEqual([
+      { id: 1, digest },
+      { id: 2, digest: 'c'.repeat(64) },
+    ]);
+  });
+
+  it('resolutionDigest output satisfies the ledger entry guard', () => {
+    // Pin: sha256 hex is exactly the 64-char lowercase-hex shape the
+    // writer-shaped entry guard requires, and a real digest round-trips
+    // through a full block write/read.
+    const digest = resolutionDigest('COM1-B108', { floor: 3 }, ['COM1-B108']);
+    expect(digest).toMatch(/^[0-9a-f]{64}$/);
+    const body = withResolvedLedgerEntry('intro\n', { id: 1, digest });
+    expect(parseResolvedLedger(body)).toEqual([{ id: 1, digest }]);
+  });
+
   it('ignores bodies without a ledger', () => {
     expect(parseResolvedLedger('plain queue body')).toEqual([]);
     expect(parseResolvedLedger(undefined)).toEqual([]);
