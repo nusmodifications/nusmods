@@ -410,8 +410,9 @@ describe('parsePrHeadInfo', () => {
 });
 
 describe('resolution ledger', () => {
-  const digestA = resolutionDigest('COM1-B108', { floor: 3 });
-  const digestB = resolutionDigest('COM1-B108', { floor: 4 });
+  const known = ['COM1-B108'];
+  const digestA = resolutionDigest('COM1-B108', { floor: 3 }, known);
+  const digestB = resolutionDigest('COM1-B108', { floor: 4 }, known);
   const entryA = { id: 42, digest: digestA };
 
   it('round-trips entries through the queue-issue body', () => {
@@ -433,18 +434,37 @@ describe('resolution ledger', () => {
     expect(parseResolvedLedger(body)).toEqual([{ id: 42, digest: digestB }, entryA]);
     const ledger = parseResolvedLedger(body);
     expect(
-      isResolutionLedgered(ledger, { id: 42 }, { venue: 'COM1-B108', patch: { floor: 3 } }),
+      isResolutionLedgered(ledger, { id: 42 }, { venue: 'COM1-B108', patch: { floor: 3 } }, known),
     ).toBe(true);
     expect(
-      isResolutionLedgered(ledger, { id: 42 }, { venue: 'COM1-B108', patch: { floor: 4 } }),
+      isResolutionLedgered(ledger, { id: 42 }, { venue: 'COM1-B108', patch: { floor: 4 } }, known),
     ).toBe(true);
   });
 
   it('is venue-bound: an edit into another venue is not hidden', () => {
     const ledger = parseResolvedLedger(withResolvedLedgerEntry('intro\n', entryA));
-    expect(isResolutionLedgered(ledger, { id: 42 }, { venue: 'E3-01', patch: { floor: 3 } })).toBe(
-      false,
+    expect(
+      isResolutionLedgered(ledger, { id: 42 }, { venue: 'E3-01', patch: { floor: 3 } }, ['E3-01']),
+    ).toBe(false);
+  });
+
+  it('keeps legacy case-variant duplicate keys distinct', () => {
+    // venues.json can hold both i3-0344 and I3-0344; blanket upper-casing in
+    // the digest would collapse their resolution identities, so a resolution
+    // recorded for one twin would hide the other's pending correction.
+    const twins = ['i3-0344', 'I3-0344'];
+    const lower = resolutionDigest('i3-0344', { floor: 2 }, twins);
+    const upper = resolutionDigest('I3-0344', { floor: 2 }, twins);
+    expect(lower).not.toBe(upper);
+    const ledger = parseResolvedLedger(
+      withResolvedLedgerEntry('intro\n', { id: 1, digest: lower }),
     );
+    expect(
+      isResolutionLedgered(ledger, { id: 1 }, { venue: 'i3-0344', patch: { floor: 2 } }, twins),
+    ).toBe(true);
+    expect(
+      isResolutionLedgered(ledger, { id: 1 }, { venue: 'I3-0344', patch: { floor: 2 } }, twins),
+    ).toBe(false);
   });
 
   it('survives marker-like and fence-like text elsewhere in the body', () => {

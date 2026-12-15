@@ -214,7 +214,13 @@ async function collectProposals(venues: Record<string, VenueEntry>): Promise<{
   resolvedCandidates: { id: unknown; body: unknown }[];
 }> {
   const batchPrs = await findBatchPrs();
-  const queueIssues = await findQueueIssues();
+  // Queue-labeled issues in ANY state, oldest first: the resolution ledger is
+  // a union across all of them (ledgered comments are already reflected in
+  // venues.json and stay hidden — same content + venue — so a superseded
+  // correction can never resurface and revert it), AND their comments must be
+  // scanned for proposals: closing or replacing a queue must not hide pending
+  // submissions from the batch (submissions are durable, invariant 5).
+  const queueIssues = await findQueueIssuesAll();
   const sources: GhComment[] = [];
   for (const pr of batchPrs) {
     sources.push(...(await ghPaginated<GhComment>(`/issues/${pr.number}/comments`)));
@@ -223,19 +229,15 @@ async function collectProposals(venues: Record<string, VenueEntry>): Promise<{
     sources.push(...(await ghPaginated<GhComment>(`/issues/${issue.number}/comments`)));
   }
 
-  // The resolution ledger is a union across ALL queue-labeled issues (any
-  // state): ledgered comments are already reflected in venues.json and stay
-  // hidden (same content + venue) so a superseded correction can never
-  // resurface and revert it — even if the queue that carried the record is
-  // later closed or replaced.
-  const ledger = (await findQueueIssuesAll()).flatMap((issue) => parseResolvedLedger(issue.body));
+  const ledger = queueIssues.flatMap((issue) => parseResolvedLedger(issue.body));
+  const knownCodes = Object.keys(venues);
 
   const parsed = sources
     .map((comment) => ({ comment, proposal: parseProposalComment(comment) }))
     .filter(
       (entry): entry is { comment: GhComment; proposal: ParsedProposal } => entry.proposal !== null,
     )
-    .filter((entry) => !isResolutionLedgered(ledger, entry.comment, entry.proposal));
+    .filter((entry) => !isResolutionLedgered(ledger, entry.comment, entry.proposal, knownCodes));
 
   const relevant: ParsedProposal[] = [];
   const resolvedCandidates: { id: unknown; body: unknown }[] = [];
@@ -309,9 +311,10 @@ async function collectLegacyProposals(): Promise<LegacyProposal[]> {
  * legacy issue itself, and a queue copy would lose the legacy association —
  * letting a legacy patch later apply like any ordinary proposal, which the
  * manual-only invariant forbids.
- * Dedupes against every pending queue carry across all open queue issues;
- * ledgered (resolved) carries do not suppress re-carrying, so a patch
- * contested again later is carried afresh instead of staying invisible.
+ * Dedupes against every pending queue carry across all queue issues (any
+ * state — a carry already on a closed queue is not re-carried); ledgered
+ * (resolved) carries do not suppress re-carrying, so a patch contested again
+ * later is carried afresh instead of staying invisible.
  * Returns posted/failures counts; failures are the caller's signal to exit
  * non-zero so a failed carry is never silently tolerated.
  */
@@ -331,17 +334,20 @@ async function carryUnresolvedPending(
         body: 'Proposals posted here are picked up by the next venue batch PR.',
       }),
     }));
-  const ledger = (await findQueueIssuesAll()).flatMap((issue) => parseResolvedLedger(issue.body));
-  // Dedupe against PENDING carries across every open queue issue.
+  // Ledger and dedupe against queue-labeled issues in ANY state: a pending
+  // carry on a closed queue must not be re-carried to a new one, and resolved
+  // entries must be recognised even if the queue that recorded them closed.
+  const allQueues = await findQueueIssuesAll();
+  const ledger = allQueues.flatMap((issue) => parseResolvedLedger(issue.body));
+  const knownCodes = Object.keys(venues);
+  // Dedupe against PENDING carries across every queue issue.
   const known = new Set<string>();
-  for (const issue of queues) {
+  for (const issue of allQueues) {
     const rawComments = await ghPaginated<GhComment>(`/issues/${issue.number}/comments`);
     for (const comment of rawComments) {
       const parsed = parseProposalComment(comment);
-      if (parsed !== null && !isResolutionLedgered(ledger, comment, parsed)) {
-        known.add(
-          `${canonicalVenueCode(parsed.venue, Object.keys(venues))}|${stableKey(parsed.patch)}`,
-        );
+      if (parsed !== null && !isResolutionLedgered(ledger, comment, parsed, knownCodes)) {
+        known.add(`${canonicalVenueCode(parsed.venue, knownCodes)}|${stableKey(parsed.patch)}`);
       }
     }
   }
@@ -360,7 +366,7 @@ async function carryUnresolvedPending(
   let posted = 0;
   let failures = 0;
   for (const entry of pending) {
-    const canonical = canonicalVenueCode(entry.venue, Object.keys(venues));
+    const canonical = canonicalVenueCode(entry.venue, knownCodes);
     const key = `${canonical}|${stableKey(entry.patch)}`;
     if (known.has(key)) continue;
     known.add(key);
@@ -432,7 +438,16 @@ async function refresh(): Promise<RefreshResult> {
   for (const [canonical, entry] of grouped.applied) {
     if (entry.sources.length > 0 && entry.sources.every((s) => s.association === 'legacy-issue')) {
       grouped.applied.delete(canonical);
-      const match = legacy.find((l) => canonicalVenueCode(l.venue, knownCodes) === canonical);
+      // Match on venue AND patch, not venue alone: an earlier legacy issue for
+      // the same venue may already be satisfied by the baseline (filtered out
+      // of the grouping), and a venue-only lookup could still find it — the
+      // appendix would then render the wrong, already-completed correction
+      // instead of the pending one.
+      const match = legacy.find(
+        (l) =>
+          canonicalVenueCode(l.venue, knownCodes) === canonical &&
+          stableKey(l.patch) === stableKey(entry.patch),
+      );
       if (match) legacyManual.push(match);
     }
   }
@@ -639,7 +654,7 @@ async function markResolved(
     const ledgerBody = typeof queue.body === 'string' ? queue.body : '';
     const nextBody = withResolvedLedgerEntry(ledgerBody, {
       id,
-      digest: resolutionDigest(parsed.venue, parsed.patch),
+      digest: resolutionDigest(parsed.venue, parsed.patch, Object.keys(venues)),
     });
     await gh(`/issues/${ledgerIssue.number}`, {
       method: 'PATCH',
@@ -678,23 +693,24 @@ async function openInner() {
   let expectedRemoteSha: string | null = null;
   const remoteTip = remoteBranchTip(branch);
   const commitSubjects = (ref: string): string[] => {
-    // Fail closed: only a genuinely missing ref yields []; a git error while
-    // reading an existing ref throws instead of silently passing the guard.
+    // Fail closed: only a genuinely missing ref yields []. A git error while
+    // reading an EXISTING ref (corruption, permissions) throws instead of
+    // silently passing the guard — the two are told apart by git's stable
+    // "unknown revision" message, not by exit code alone.
+    let log: string;
     try {
-      execFileSync('git', ['rev-parse', '--verify', ref], {
+      log = execFileSync('git', ['log', `origin/master..${ref}`, '--format=%s'], {
         cwd: REPO_ROOT,
-        stdio: 'ignore',
+        encoding: 'utf-8',
       });
-    } catch {
-      return []; // ref does not exist
+    } catch (err) {
+      const stderr = String((err as { stderr?: unknown }).stderr ?? '');
+      if (/unknown revision/.test(stderr)) {
+        return []; // ref does not exist
+      }
+      throw err;
     }
-    return execFileSync('git', ['log', `origin/master..${ref}`, '--format=%s'], {
-      cwd: REPO_ROOT,
-      encoding: 'utf-8',
-    })
-      .trim()
-      .split('\n')
-      .filter(Boolean);
+    return log.trim().split('\n').filter(Boolean);
   };
   // Inspect BOTH the remote tip and the local branch: checkout -B would
   // discard local-only commits (unpushed manual work) just as blind as it

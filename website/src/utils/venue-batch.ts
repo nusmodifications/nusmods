@@ -150,14 +150,31 @@ export type ResolvedLedgerEntry = { id: number; digest: string };
 
 /**
  * Resolution identity: a fixed-length digest over the FULL validated
- * proposal — canonical venue AND patch. Venue-bound so editing a resolved
- * comment into a different venue cannot hide the new venue's pending
- * correction; fixed-length so the ledger body stays small and its JSON can
- * never contain backticks or marker text that would corrupt serialization.
+ * proposal — canonical venue AND patch. The venue canonicalises against the
+ * CURRENT venues.json when possible, so legacy case-variant duplicate keys
+ * (i3-0344 vs I3-0344) stay distinct instead of being conflated by blanket
+ * upper-casing; unknown venues upper-case consistently across reporters.
+ * Fixed-length so the ledger body stays small and its JSON can never contain
+ * backticks or marker text that would corrupt serialization.
+ *
+ * knownVenueCodes is REQUIRED: every writer and reader must canonicalise the
+ * venue the same way, and the exact-match-first rule is what keeps duplicate
+ * keys distinct. Residual: the intake endpoint canonicalises against its
+ * bundled venues.json while the batch script uses origin/master — during a
+ * deploy lag these can disagree, which only ever makes a resolved proposal
+ * reappear as pending (fail-open), never hides one.
+ *
+ * The digest format changed from stableKey(patch) (council batch 3) to this
+ * sha256 before the flow ever ran against the repository — no queue issues
+ * existed at the change, so there is no legacy-format ledger to migrate.
  */
-export function resolutionDigest(venue: string, patch: VenuePatch): string {
+export function resolutionDigest(
+  venue: string,
+  patch: VenuePatch,
+  knownVenueCodes: string[],
+): string {
   return createHash('sha256')
-    .update(`${canonicalVenueCode(venue, undefined)}|${stableKey(patch)}`)
+    .update(`${canonicalVenueCode(venue, knownVenueCodes)}|${stableKey(patch)}`)
     .digest('hex');
 }
 
@@ -177,30 +194,37 @@ function ledgerBlockLines(entries: ResolvedLedgerEntry[]): string[] {
   return [RESOLVED_LEDGER_MARKER, '```json', JSON.stringify(entries, null, 2), '```'];
 }
 
-function findLedgerBlockLines(lines: string[]): {
-  marker: number;
-  open: number;
-  close: number;
-} {
-  const marker = lines.findIndex((line) => line.trim() === RESOLVED_LEDGER_MARKER);
-  if (marker === -1) return { marker: -1, open: -1, close: -1 };
-  const open = lines.findIndex(
-    (line, index) => index > marker && line.trimStart().startsWith('```'),
-  );
-  const close =
-    open === -1
-      ? -1
-      : lines.findIndex((line, index) => index > open && line.trimStart().startsWith('```'));
-  return { marker, open, close };
+type LedgerSpan = { marker: number; open: number; close: number };
+
+/**
+ * Every marker+fence span in the body. Duplicate or malformed blocks can
+ * exist (hand edits, interrupted writes): parsing MERGES all of them so no
+ * history is discarded, and writing consolidates them into one canonical
+ * block.
+ */
+function findLedgerSpans(lines: string[]): LedgerSpan[] {
+  const spans: LedgerSpan[] = [];
+  for (let marker = 0; marker < lines.length; marker++) {
+    if (lines[marker].trim() !== RESOLVED_LEDGER_MARKER) continue;
+    const open = lines.findIndex(
+      (line, index) => index > marker && line.trimStart().startsWith('```'),
+    );
+    if (open === -1) {
+      spans.push({ marker, open: -1, close: -1 });
+      continue;
+    }
+    const close = lines.findIndex(
+      (line, index) => index > open && line.trimStart().startsWith('```'),
+    );
+    spans.push({ marker, open, close });
+  }
+  return spans;
 }
 
-export function parseResolvedLedger(queueBody: unknown): ResolvedLedgerEntry[] {
-  if (typeof queueBody !== 'string') return [];
-  const lines = queueBody.split('\n');
-  const { marker, open, close } = findLedgerBlockLines(lines);
-  if (marker === -1 || open === -1 || close === -1) return [];
+function ledgerEntriesOf(lines: string[], span: LedgerSpan): ResolvedLedgerEntry[] {
+  if (span.open === -1 || span.close === -1) return [];
   try {
-    const parsed = JSON.parse(lines.slice(open + 1, close).join('\n')) as unknown;
+    const parsed = JSON.parse(lines.slice(span.open + 1, span.close).join('\n')) as unknown;
     if (!Array.isArray(parsed)) return [];
     return parsed.filter(
       (entry): entry is ResolvedLedgerEntry =>
@@ -214,39 +238,60 @@ export function parseResolvedLedger(queueBody: unknown): ResolvedLedgerEntry[] {
   }
 }
 
+export function parseResolvedLedger(queueBody: unknown): ResolvedLedgerEntry[] {
+  if (typeof queueBody !== 'string') return [];
+  const lines = queueBody.split('\n');
+  const merged: ResolvedLedgerEntry[] = [];
+  for (const span of findLedgerSpans(lines)) {
+    for (const entry of ledgerEntriesOf(lines, span)) {
+      if (!merged.some((e) => e.id === entry.id && e.digest === entry.digest)) {
+        merged.push(entry);
+      }
+    }
+  }
+  return merged;
+}
+
 /**
- * Adds an entry to the ledger block of a queue-issue body. The block is
- * replaced line-anchored (marker line, then its fenced JSON), so proposal
- * text elsewhere in the body — even containing marker strings or stray
- * fences — can never corrupt it. Digests are hex, so the block content can
- * never itself contain fences.
+ * Adds an entry to the ledger of a queue-issue body, consolidating any
+ * duplicate marker blocks into one canonical block. The block is line-
+ * anchored (marker line, then its fenced JSON), so proposal text elsewhere
+ * in the body — even containing marker strings or stray fences — can never
+ * corrupt it. Digests are hex, so the block content can never itself contain
+ * fences.
  */
 export function withResolvedLedgerEntry(queueBody: string, entry: ResolvedLedgerEntry): string {
   const ledger = parseResolvedLedger(queueBody);
   const next = [...ledger.filter((e) => !(e.id === entry.id && e.digest === entry.digest)), entry];
   const block = ledgerBlockLines(next);
   const lines = queueBody.split('\n');
-  const { marker, open, close } = findLedgerBlockLines(lines);
-  if (marker === -1 || open === -1 || close === -1) {
-    const head = lines.slice(0, marker === -1 ? lines.length : marker).join('\n');
-    return `${head.trimEnd()}\n\n${block.join('\n')}\n`;
+  const spans = findLedgerSpans(lines);
+  if (spans.length === 0) {
+    return `${queueBody.trimEnd()}\n\n${block.join('\n')}\n`;
   }
-  const head = lines.slice(0, marker).join('\n').trimEnd();
+  const first = spans[0];
+  const last = spans[spans.length - 1];
+  const head = lines.slice(0, first.marker).join('\n').trimEnd();
   const tail = lines
-    .slice(close + 1)
+    .slice(last.close === -1 ? last.marker + 1 : last.close + 1)
     .join('\n')
     .trimStart();
   return `${head}\n\n${block.join('\n')}\n${tail ? `\n${tail}` : ''}`;
 }
 
-/** True when a parsed comment is already recorded as resolved. */
+/**
+ * True when a parsed comment is already recorded as resolved. The caller must
+ * pass the same knownVenueCodes it will pass to resolutionDigest when
+ * recording, so writer and reader agree on the venue's canonical identity.
+ */
 export function isResolutionLedgered(
   ledger: ResolvedLedgerEntry[],
   comment: { id?: unknown },
   parsed: { venue: string; patch: VenuePatch },
+  knownVenueCodes: string[],
 ): boolean {
   if (typeof comment.id !== 'number') return false;
-  const digest = resolutionDigest(parsed.venue, parsed.patch);
+  const digest = resolutionDigest(parsed.venue, parsed.patch, knownVenueCodes);
   return ledger.some((entry) => entry.id === comment.id && entry.digest === digest);
 }
 

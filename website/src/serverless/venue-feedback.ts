@@ -235,29 +235,32 @@ export const getVenueProposals: Handler = async (req, res) => {
     for (const pr of await findBatchPrs()) {
       sources.push(...(await ghPaginated(`/issues/${pr.number}/comments`)));
     }
-    const queue = await ghPaginated(`/issues?labels=${encodeURIComponent(QUEUE_LABEL)}&state=open`);
-    // Scan every open queue issue, oldest first — the same scope the batch
-    // script reads. The 30s corpus cache (not a scan cap) bounds the cost;
-    // several open queues at once means the maintainer owes a batch PR.
-    const queues = queue.filter((issue) => !issue.pull_request).sort((a, b) => a.number - b.number);
-    for (const issue of queues) {
+    // Queue-labeled issues in ANY state: pending submissions must stay visible
+    // to reporters even if the queue that received them was closed (the batch
+    // script reads the same scope), and the resolution ledger is a union
+    // across all of them so closing or replacing the oldest queue drops no
+    // resolution history for comments still readable on batch PRs.
+    const queueIssues = (
+      await ghPaginated(`/issues?labels=${encodeURIComponent(QUEUE_LABEL)}&state=all`)
+    )
+      .filter((issue) => !issue.pull_request)
+      .sort((a, b) => a.number - b.number);
+    for (const issue of queueIssues) {
       sources.push(...(await ghPaginated(`/issues/${issue.number}/comments`)));
     }
-
-    // Resolution ledger: union across ALL queue-labeled issues in any state —
-    // closing or replacing the oldest queue must not drop resolution history
-    // for comments still readable on batch PRs.
-    const ledgerIssues = (
-      await ghPaginated(`/issues?labels=${encodeURIComponent(QUEUE_LABEL)}&state=all`)
-    ).filter((issue) => !issue.pull_request);
-    const ledger = ledgerIssues.flatMap((issue) => parseResolvedLedger(issue.body));
+    const ledger = queueIssues.flatMap((issue) => parseResolvedLedger(issue.body));
 
     const batchParsed = sources
       .map(parseProposalComment)
       .filter((proposal) => proposal !== null)
       .filter(
         (proposal) =>
-          !isResolutionLedgered(ledger, proposal.source as { id?: unknown }, proposal) &&
+          !isResolutionLedgered(
+            ledger,
+            proposal.source as { id?: unknown },
+            proposal,
+            knownCodes,
+          ) &&
           // Already reflected in venues.json: not an "existing proposal" the
           // reporter needs to see (same rule the batch script applies).
           !isSatisfiedByBaseline(proposal, venues),
