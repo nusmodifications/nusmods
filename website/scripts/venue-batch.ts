@@ -42,6 +42,7 @@ import {
   parseProposalComment,
   parsePrHeadInfo,
   resolutionDecision,
+  resolutionDigest,
   groupProposals,
   routeCaseAmbiguous,
   computePatchedVenues,
@@ -54,6 +55,9 @@ import {
   parseResolvedLedger,
   withResolvedLedgerEntry,
   isResolutionLedgered,
+  MAX_BATCH_PRS_READ,
+  GH_MAX_PAGES,
+  BATCH_COMMIT_SUBJECTS,
   PROPOSAL_MARKER,
 } from '../src/utils/venue-batch';
 import type {
@@ -96,9 +100,6 @@ const OPTIMISER_REL_PATH = 'website/api/optimiser/_constants/venues.json';
 const VENUES_PATH = path.join(REPO_ROOT, VENUES_REL_PATH);
 const OPTIMISER_PATH = path.join(REPO_ROOT, OPTIMISER_REL_PATH);
 const INDEX_PATH = path.join(os.tmpdir(), 'venue-batch-index.md');
-// 50 pages x 100 = 5000 comments per source before we give up; the guard
-// exists to catch runaway pagination, not to cap realistic batch PRs.
-const MAX_PAGES = 50;
 
 function headers(): Record<string, string> {
   if (!process.env.GITHUB_TOKEN) {
@@ -125,7 +126,7 @@ async function gh<T = unknown>(pathname: string, options: RequestInit = {}): Pro
 async function ghPaginated<T>(pathname: string): Promise<T[]> {
   const items: T[] = [];
   const separator = pathname.includes('?') ? '&' : '?';
-  for (let page = 1; page <= MAX_PAGES; page++) {
+  for (let page = 1; page <= GH_MAX_PAGES; page++) {
     const batch = await gh<T[]>(`${pathname}${separator}per_page=100&page=${page}`);
     if (!Array.isArray(batch)) {
       throw new Error(`expected a JSON array from ${pathname}`);
@@ -135,7 +136,7 @@ async function ghPaginated<T>(pathname: string): Promise<T[]> {
       return items;
     }
   }
-  throw new Error(`pagination truncated after ${MAX_PAGES} pages for ${pathname}`);
+  throw new Error(`pagination truncated after ${GH_MAX_PAGES} pages for ${pathname}`);
 }
 
 /**
@@ -163,13 +164,13 @@ async function findActiveBatchPr(): Promise<GhIssue | null> {
 }
 
 /**
- * The most recent labeled batch PRs in any state (newest first, capped).
- * Reading their comments — not just the active PR's — carries contested or
- * late proposals forward across merges and rollovers instead of dropping
- * them when a PR closes; proposals already in venues.json are filtered as
- * no-ops, and resolved ones get a marker (see markResolved).
+ * The most recent labeled batch PRs in any state (newest first, capped by
+ * the shared MAX_BATCH_PRS_READ the form also scans). Reading their comments
+ * — not just the active PR's — carries contested or late proposals forward
+ * across merges and rollovers instead of dropping them when a PR closes;
+ * proposals already in venues.json are filtered as no-ops, and resolved ones
+ * are filtered by the resolution ledger (see markResolved).
  */
-const MAX_BATCH_PRS_READ = 10;
 async function findBatchPrs(): Promise<GhIssue[]> {
   const issues = await ghPaginated<GhIssue>(
     `/issues?labels=${encodeURIComponent(ACTIVE_LABEL)}&state=all`,
@@ -193,6 +194,18 @@ async function findQueueIssues(): Promise<GhIssue[]> {
   return issues.filter(isPullRequestless).sort((a, b) => a.number - b.number);
 }
 
+/**
+ * Queue-labeled issues in ANY state: resolution history must survive the
+ * oldest queue issue being closed or replaced, so readers union their
+ * ledgers rather than trusting one issue's lifecycle.
+ */
+async function findQueueIssuesAll(): Promise<GhIssue[]> {
+  const issues = await ghPaginated<GhIssue>(
+    `/issues?labels=${encodeURIComponent(QUEUE_LABEL)}&state=all`,
+  );
+  return issues.filter(isPullRequestless).sort((a, b) => a.number - b.number);
+}
+
 // isSatisfiedByBaseline lives in venue-batch, shared with the intake
 // endpoint so both agree on what is already reflected in venues.json.
 
@@ -210,10 +223,12 @@ async function collectProposals(venues: Record<string, VenueEntry>): Promise<{
     sources.push(...(await ghPaginated<GhComment>(`/issues/${issue.number}/comments`)));
   }
 
-  // The resolution ledger lives on the oldest queue issue's body: ledgered
-  // comments are already reflected in venues.json and stay hidden (same
-  // content) so a superseded correction can never resurface and revert it.
-  const ledger = parseResolvedLedger(queueIssues[0]?.body);
+  // The resolution ledger is a union across ALL queue-labeled issues (any
+  // state): ledgered comments are already reflected in venues.json and stay
+  // hidden (same content + venue) so a superseded correction can never
+  // resurface and revert it — even if the queue that carried the record is
+  // later closed or replaced.
+  const ledger = (await findQueueIssuesAll()).flatMap((issue) => parseResolvedLedger(issue.body));
 
   const parsed = sources
     .map((comment) => ({ comment, proposal: parseProposalComment(comment) }))
@@ -285,16 +300,26 @@ async function collectLegacyProposals(): Promise<LegacyProposal[]> {
 }
 
 /**
- * Carries unresolved contested patches onto the queue issue so they cannot
- * age out of the ten-PR read window: a contested proposal whose batch PR
- * rolled over would otherwise vanish, leaving its competitor applicable.
- * Dedupes against every queue comment (resolved ones included, via the
- * lenient parse) so a carry is posted at most once per patch.
+ * Carries unresolved pending patches onto the queue issue so they cannot age
+ * out of the ten-PR read window: a contested or incomplete proposal whose
+ * batch PR rolled over would otherwise vanish from both readers. Covers
+ * contested entries AND incomplete new-venue proposals (the latter would
+ * otherwise stay pending forever yet disappear after ten newer PRs).
+ * Legacy-sourced entries are never carried: their durable home is the open
+ * legacy issue itself, and a queue copy would lose the legacy association —
+ * letting a legacy patch later apply like any ordinary proposal, which the
+ * manual-only invariant forbids.
+ * Dedupes against every pending queue carry across all open queue issues;
+ * ledgered (resolved) carries do not suppress re-carrying, so a patch
+ * contested again later is carried afresh instead of staying invisible.
+ * Returns posted/failures counts; failures are the caller's signal to exit
+ * non-zero so a failed carry is never silently tolerated.
  */
-async function carryUnresolvedContested(
+async function carryUnresolvedPending(
   grouped: GroupedProposals,
   venues: Record<string, VenueEntry>,
-): Promise<number> {
+  incomplete: IncompleteProposal[],
+): Promise<{ posted: number; failures: number }> {
   const queues = await findQueueIssues();
   const queue =
     queues[0] ??
@@ -306,32 +331,40 @@ async function carryUnresolvedContested(
         body: 'Proposals posted here are picked up by the next venue batch PR.',
       }),
     }));
-  const rawComments = await ghPaginated<GhComment>(`/issues/${queue.number}/comments`);
-  const ledger = parseResolvedLedger(queue.body);
-  // Dedupe against PENDING queue carries: a ledgered (resolved) carry does
-  // not suppress re-carrying, so a patch contested again later is carried
-  // afresh instead of staying invisible.
+  const ledger = (await findQueueIssuesAll()).flatMap((issue) => parseResolvedLedger(issue.body));
+  // Dedupe against PENDING carries across every open queue issue.
   const known = new Set<string>();
-  for (const comment of rawComments) {
-    const parsed = parseProposalComment(comment);
-    if (parsed !== null && !isResolutionLedgered(ledger, comment, parsed)) {
-      known.add(
-        `${canonicalVenueCode(parsed.venue, Object.keys(venues))}|${stableKey(parsed.patch)}`,
-      );
+  for (const issue of queues) {
+    const rawComments = await ghPaginated<GhComment>(`/issues/${issue.number}/comments`);
+    for (const comment of rawComments) {
+      const parsed = parseProposalComment(comment);
+      if (parsed !== null && !isResolutionLedgered(ledger, comment, parsed)) {
+        known.add(
+          `${canonicalVenueCode(parsed.venue, Object.keys(venues))}|${stableKey(parsed.patch)}`,
+        );
+      }
     }
   }
-  let posted = 0;
-  for (const [canonical, entries] of grouped.contested) {
+
+  const pending: { venue: string; patch: VenuePatch; source: { login?: string } }[] = [];
+  for (const entries of grouped.contested.values()) {
     for (const entry of entries) {
-      // Legacy-sourced proposals are NOT carried: their durable home is the
-      // open legacy issue itself (no ten-PR window to age out of), and a
-      // queue copy would lose the legacy association — letting a legacy
-      // patch later apply like any ordinary proposal, which the manual-only
-      // invariant forbids.
       if (entry.source.association === 'legacy-issue') continue;
-      const key = `${canonical}|${stableKey(entry.patch)}`;
-      if (known.has(key)) continue;
-      known.add(key);
+      pending.push({ venue: entry.venue, patch: entry.patch, source: entry.source });
+    }
+  }
+  for (const entry of incomplete) {
+    pending.push({ venue: entry.venue, patch: entry.patch, source: {} });
+  }
+
+  let posted = 0;
+  let failures = 0;
+  for (const entry of pending) {
+    const canonical = canonicalVenueCode(entry.venue, Object.keys(venues));
+    const key = `${canonical}|${stableKey(entry.patch)}`;
+    if (known.has(key)) continue;
+    known.add(key);
+    try {
       await gh(`/issues/${queue.number}/comments`, {
         method: 'POST',
         body: JSON.stringify({
@@ -347,9 +380,12 @@ async function carryUnresolvedContested(
         }),
       });
       posted += 1;
+    } catch (err) {
+      failures += 1;
+      console.error(`⚠ could not carry ${canonical} to the queue: ${err.message}`);
     }
   }
-  return posted;
+  return { posted, failures };
 }
 
 type RefreshResult = {
@@ -378,12 +414,16 @@ async function refresh(): Promise<RefreshResult> {
   // Legacy proposals participate in contest detection: a new proposal
   // conflicting with an open legacy correction becomes contested instead of
   // auto-applied. Legacy-only venues are pulled back out of `applied` into
-  // the carry-over appendix — legacy changes stay manual, always.
-  const legacyAsProposals: ParsedProposal[] = legacy.map((l) => ({
-    venue: l.venue,
-    patch: l.patch,
-    source: { login: l.author, association: 'legacy-issue', url: l.sourceUrl ?? l.issueUrl },
-  }));
+  // the carry-over appendix — legacy changes stay manual, always. Legacy
+  // entries already reflected in the baseline are no-ops everywhere (batch
+  // and form alike), so they are filtered out before grouping too.
+  const legacyAsProposals: ParsedProposal[] = legacy
+    .filter((l) => !isSatisfiedByBaseline({ venue: l.venue, patch: l.patch }, venues))
+    .map((l) => ({
+      venue: l.venue,
+      patch: l.patch,
+      source: { login: l.author, association: 'legacy-issue', url: l.sourceUrl ?? l.issueUrl },
+    }));
   const grouped = routeCaseAmbiguous(
     groupProposals([...proposals, ...legacyAsProposals], knownCodes),
     venues,
@@ -544,30 +584,19 @@ function activePrHead(prNumber: number): PrHeadInfo {
 }
 
 /**
- * Marks resolved proposals by appending the resolution marker to their
- * comments, so every later scan (refresh, carry-forward, the form's
- * existing-proposal list) skips them. This is what makes resolution
- * durable: once venues.json already carries a correction, the proposal can
- * never resurface after a later correction supersedes it and silently
- * revert that one. Failures warn and are retried on the next open.
- *
- * Each comment is re-fetched immediately before the PATCH and run through
- * resolutionDecision: between scan and mark (minutes apart, across a push
- * and a PR edit) the author may have edited the comment into a different
- * proposal — that edit stays pending, never stamped resolved.
- */
-/**
  * Records resolved proposals in the resolution ledger on the queue issue —
  * never by editing the authors' comments, which is inherently clobber-prone
  * (a read-modify-write race could overwrite an edit made between our read and
- * write). Each entry is a comment id plus a digest of the validated patch:
- * identical content stays resolved forever (a superseded correction can never
- * resurface and revert it), while an author's edit changes the digest and
- * resurfaces the proposal as pending.
+ * write). Each entry is a comment id plus a venue-bound digest of the
+ * validated proposal: identical content stays resolved forever (a superseded
+ * correction can never resurface and revert it), while an author's edit
+ * changes the digest and resurfaces the proposal as pending.
  *
- * Each comment is re-fetched immediately before recording and re-checked
- * against the baseline: an author's edit between scan and mark keeps the
- * proposal pending instead of being recorded as resolved.
+ * Fail-CLOSED: a ledger write failure throws and aborts the run BEFORE any
+ * batch data is published. Retrying later would be unsafe — once a later
+ * correction supersedes the proposal the satisfied-filter stops protecting
+ * it, and an unrecorded resolution could resurface and revert that
+ * correction.
  */
 async function markResolved(
   resolvedCandidates: { id: unknown; body: unknown }[],
@@ -576,70 +605,46 @@ async function markResolved(
   if (resolvedCandidates.length === 0) {
     return;
   }
-  let failures = 0;
-  let ledgerBody: string | null = null;
-  let ledgerIssue: { number: number } | null = null;
+  const queues = await findQueueIssues();
+  const ledgerIssue =
+    queues[0] ??
+    (await gh<GhIssue>('/issues', {
+      method: 'POST',
+      body: JSON.stringify({
+        title: 'Venue batch queue',
+        labels: [QUEUE_LABEL],
+        body: 'Proposals posted here are picked up by the next venue batch PR.',
+      }),
+    }));
   for (const { id, body: scannedBody } of resolvedCandidates) {
     if (typeof id !== 'number') {
       continue;
     }
-    try {
-      const fresh = await gh<unknown>(`/issues/comments/${id}`);
-      // Equality guard: if the author edited the comment between scan and
-      // mark, record nothing — leave it pending; the next open re-evaluates
-      // the edited content instead.
-      if (
-        fresh !== null &&
-        typeof fresh === 'object' &&
-        (fresh as { body?: unknown }).body !== scannedBody
-      ) {
-        continue;
-      }
-      const freshComment =
-        fresh === null || typeof fresh !== 'object' ? null : (fresh as { body?: unknown });
-      const decision = resolutionDecision(freshComment, venues);
-      if (decision.action === 'skip') {
-        // Edited since the scan or no longer a valid proposal: leave pending.
-        continue;
-      }
-      const parsed = parseProposalComment(freshComment);
-      if (parsed === null) {
-        continue;
-      }
-      if (ledgerBody === null || ledgerIssue === null) {
-        const queues = await findQueueIssues();
-        ledgerIssue =
-          queues[0] ??
-          (await gh<{ number: number }>('/issues', {
-            method: 'POST',
-            body: JSON.stringify({
-              title: 'Venue batch queue',
-              labels: [QUEUE_LABEL],
-              body: 'Proposals posted here are picked up by the next venue batch PR.',
-            }),
-          }));
-        const queue = await gh<{ body?: unknown }>(`/issues/${ledgerIssue.number}`);
-        ledgerBody = typeof queue.body === 'string' ? queue.body : '';
-      }
-      const nextBody = withResolvedLedgerEntry(ledgerBody, {
-        id,
-        digest: stableKey(parsed.patch),
-      });
-      await gh(`/issues/${ledgerIssue.number}`, {
-        method: 'PATCH',
-        body: JSON.stringify({ body: nextBody }),
-      });
-      ledgerBody = nextBody;
-    } catch (err) {
-      failures += 1;
-      console.error(`⚠ could not record comment ${id} as resolved: ${err.message}`);
+    const fresh = await gh<unknown>(`/issues/comments/${id}`);
+    const freshComment =
+      fresh === null || typeof fresh !== 'object' ? null : (fresh as { body?: unknown });
+    const decision = resolutionDecision(freshComment, venues, scannedBody);
+    if (decision.action === 'skip') {
+      // Edited since the scan or no longer a valid proposal: leave pending.
+      continue;
     }
-  }
-  if (failures > 0) {
-    console.error(
-      `⚠ ${failures} resolution ledger entr(ies) failed; retried on the next open. ` +
-        'The satisfied-filter still protects the data meanwhile.',
-    );
+    const parsed = parseProposalComment(freshComment);
+    if (parsed === null) {
+      continue;
+    }
+    // Fresh read of the queue body immediately before each write: a
+    // concurrent run's entry is not lost to our stale copy. Worst case a
+    // lost record resurfaces once and is re-recorded — the safe direction.
+    const queue = await gh<GhIssue>(`/issues/${ledgerIssue.number}`);
+    const ledgerBody = typeof queue.body === 'string' ? queue.body : '';
+    const nextBody = withResolvedLedgerEntry(ledgerBody, {
+      id,
+      digest: resolutionDigest(parsed.venue, parsed.patch),
+    });
+    await gh(`/issues/${ledgerIssue.number}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ body: nextBody }),
+    });
   }
 }
 
@@ -673,17 +678,23 @@ async function openInner() {
   let expectedRemoteSha: string | null = null;
   const remoteTip = remoteBranchTip(branch);
   const commitSubjects = (ref: string): string[] => {
+    // Fail closed: only a genuinely missing ref yields []; a git error while
+    // reading an existing ref throws instead of silently passing the guard.
     try {
-      return execFileSync('git', ['log', `origin/master..${ref}`, '--format=%s'], {
+      execFileSync('git', ['rev-parse', '--verify', ref], {
         cwd: REPO_ROOT,
-        encoding: 'utf-8',
-      })
-        .trim()
-        .split('\n')
-        .filter(Boolean);
+        stdio: 'ignore',
+      });
     } catch {
-      return []; // ref does not exist locally
+      return []; // ref does not exist
     }
+    return execFileSync('git', ['log', `origin/master..${ref}`, '--format=%s'], {
+      cwd: REPO_ROOT,
+      encoding: 'utf-8',
+    })
+      .trim()
+      .split('\n')
+      .filter(Boolean);
   };
   // Inspect BOTH the remote tip and the local branch: checkout -B would
   // discard local-only commits (unpushed manual work) just as blind as it
@@ -705,6 +716,21 @@ async function openInner() {
   });
 
   const { venues: baseline, grouped, legacy, incomplete, resolvedCandidates } = await refresh();
+
+  // Record resolutions and carry pending proposals BEFORE publishing: a
+  // failed ledger write must abort the run (fail-closed) rather than leave a
+  // published batch whose resolutions were never recorded; carry failures
+  // exit non-zero so a lost carry is never silently tolerated.
+  await markResolved(resolvedCandidates, baseline);
+  const carries = await carryUnresolvedPending(grouped, baseline, incomplete);
+  if (carries.posted > 0) {
+    console.log(`${carries.posted} pending proposal(s) carried to the queue issue`);
+  }
+  if (carries.failures > 0) {
+    console.error(`⚠ ${carries.failures} carry failure(s); re-run open to retry`);
+    process.exitCode = 1;
+  }
+
   execFileSync('git', ['add', VENUES_REL_PATH, OPTIMISER_REL_PATH], {
     cwd: REPO_ROOT,
     stdio: 'inherit',
@@ -734,17 +760,16 @@ async function openInner() {
   const hasReviewContent = grouped.contested.size > 0 || incomplete.length > 0 || legacy.length > 0;
   if (!hasStagedChanges && !active && !hasReviewContent) {
     console.log('Nothing to batch and no active PR — nothing to open.');
-    await markResolved(resolvedCandidates, baseline);
     return;
   }
 
   if (hasStagedChanges) {
-    execFileSync('git', ['commit', '-m', 'chore(venues): batch proposal changes'], {
+    execFileSync('git', ['commit', '-m', BATCH_COMMIT_SUBJECTS[0]], {
       cwd: REPO_ROOT,
       stdio: 'inherit',
     });
   } else {
-    execFileSync('git', ['commit', '--allow-empty', '-m', 'chore(venues): batch review index'], {
+    execFileSync('git', ['commit', '--allow-empty', '-m', BATCH_COMMIT_SUBJECTS[1]], {
       cwd: REPO_ROOT,
       stdio: 'inherit',
     });
@@ -830,19 +855,6 @@ async function openInner() {
     if (backlinkFailures > 0) {
       console.error(`⚠ ${backlinkFailures} backlink(s) failed; the batch PR itself is fine`);
     }
-  }
-
-  await markResolved(resolvedCandidates, baseline);
-
-  // Unresolved contested patches must survive beyond the ten-PR read window:
-  // carry them to the queue issue so a future batch still sees them contesting.
-  try {
-    const carries = await carryUnresolvedContested(grouped, baseline);
-    if (carries > 0) {
-      console.log(`${carries} unresolved contested proposal(s) carried to the queue issue`);
-    }
-  } catch (err) {
-    console.error(`⚠ could not carry contested proposals to the queue: ${err.message}`);
   }
 }
 

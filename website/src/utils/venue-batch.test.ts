@@ -14,6 +14,7 @@ import {
   parseProposalComment,
   parseResolvedLedger,
   resolutionDecision,
+  resolutionDigest,
   routeCaseAmbiguous,
   stableKey,
   unexpectedStagedFiles,
@@ -132,6 +133,17 @@ describe('computePatchedVenues', () => {
     );
     expect(next['NEW-1']).toEqual({ roomName: 'N' });
     expect(newKeys).toEqual(['NEW-1']);
+  });
+
+  it("keys new venues canonically regardless of the reporter's casing", () => {
+    // The review index heading and the venues.json key must agree on ONE
+    // identity for a venue absent from venues.json.
+    const { venues: next, newKeys } = computePatchedVenues(
+      new Map([['ZZZ-1', { venue: 'zzz-1', patch: { roomName: 'N' } }]]),
+      {},
+    );
+    expect(next['ZZZ-1']).toEqual({ roomName: 'N' });
+    expect(newKeys).toEqual(['ZZZ-1']);
   });
 
   it('flags new venues without a room name as incomplete instead of applying', () => {
@@ -398,33 +410,48 @@ describe('parsePrHeadInfo', () => {
 });
 
 describe('resolution ledger', () => {
-  const entry = { id: 42, digest: '{"floor":3}' };
+  const digestA = resolutionDigest('COM1-B108', { floor: 3 });
+  const digestB = resolutionDigest('COM1-B108', { floor: 4 });
+  const entryA = { id: 42, digest: digestA };
 
   it('round-trips entries through the queue-issue body', () => {
     const body = 'Queue intro text.\n';
-    const withEntry = withResolvedLedgerEntry(body, entry);
-    expect(parseResolvedLedger(withEntry)).toEqual([entry]);
-    const withTwo = withResolvedLedgerEntry(withEntry, { id: 7, digest: '{"floor":2}' });
-    expect(parseResolvedLedger(withTwo)).toEqual([entry, { id: 7, digest: '{"floor":2}' }]);
+    const withEntry = withResolvedLedgerEntry(body, entryA);
+    expect(parseResolvedLedger(withEntry)).toEqual([entryA]);
+    const withTwo = withResolvedLedgerEntry(withEntry, { id: 7, digest: digestB });
+    expect(parseResolvedLedger(withTwo)).toEqual([entryA, { id: 7, digest: digestB }]);
   });
 
-  it('replaces an entry for the same comment id instead of duplicating', () => {
-    const withEntry = withResolvedLedgerEntry('intro\n', entry);
-    const updated = withResolvedLedgerEntry(withEntry, { id: 42, digest: '{"floor":4}' });
-    expect(parseResolvedLedger(updated)).toEqual([{ id: 42, digest: '{"floor":4}' }]);
-  });
-
-  it('is content-bound: an edited comment stops matching', () => {
-    const ledger = parseResolvedLedger(withResolvedLedgerEntry('intro\n', entry));
+  it('preserves every distinct (id, digest): resolving an edit forgets nothing', () => {
+    // Resolve A, edit to B, resolve B, restore A: all records survive, so no
+    // previously resolved content can resurface and revert a later one.
+    let body = withResolvedLedgerEntry('intro\n', entryA);
+    body = withResolvedLedgerEntry(body, { id: 42, digest: digestB });
+    body = withResolvedLedgerEntry(body, entryA);
+    // Append-only per distinct (id, digest): the restored A is a NEW entry
+    // after B, and the earlier A record was never dropped.
+    expect(parseResolvedLedger(body)).toEqual([{ id: 42, digest: digestB }, entryA]);
+    const ledger = parseResolvedLedger(body);
     expect(
       isResolutionLedgered(ledger, { id: 42 }, { venue: 'COM1-B108', patch: { floor: 3 } }),
     ).toBe(true);
     expect(
-      isResolutionLedgered(ledger, { id: 42 }, { venue: 'COM1-B108', patch: { floor: 9 } }),
-    ).toBe(false);
-    expect(
-      isResolutionLedgered(ledger, { id: 43 }, { venue: 'COM1-B108', patch: { floor: 3 } }),
-    ).toBe(false);
+      isResolutionLedgered(ledger, { id: 42 }, { venue: 'COM1-B108', patch: { floor: 4 } }),
+    ).toBe(true);
+  });
+
+  it('is venue-bound: an edit into another venue is not hidden', () => {
+    const ledger = parseResolvedLedger(withResolvedLedgerEntry('intro\n', entryA));
+    expect(isResolutionLedgered(ledger, { id: 42 }, { venue: 'E3-01', patch: { floor: 3 } })).toBe(
+      false,
+    );
+  });
+
+  it('survives marker-like and fence-like text elsewhere in the body', () => {
+    // Proposal text quoting the ledger marker or stray fences must not
+    // corrupt parsing or replacement (line-anchored block, hex digests).
+    const noisy = `intro with <!-- venue-batch-resolved-ledger --> mention and a stray \`\`\`\n${withResolvedLedgerEntry('plain intro\n', entryA).split('plain intro\n')[1]}`;
+    expect(parseResolvedLedger(noisy)).toEqual([entryA]);
   });
 
   it('ignores bodies without a ledger', () => {
@@ -453,6 +480,19 @@ describe('resolutionDecision', () => {
     expect(resolutionDecision({ body: 'just chat' }, venues)).toEqual({ action: 'skip' });
     expect(resolutionDecision(null, venues)).toEqual({ action: 'skip' });
     expect(resolutionDecision({ body: 42 }, venues)).toEqual({ action: 'skip' });
+  });
+
+  it('skips when the author edited the comment between scan and mark', () => {
+    // Equality guard: the scanned body no longer matches the fresh fetch, so
+    // recording now would overwrite their edit — leave it pending.
+    const fresh = proposal({ floor: 2 });
+    expect(resolutionDecision(fresh, venues, 'a different scanned body')).toEqual({
+      action: 'skip',
+    });
+    expect(resolutionDecision(fresh, venues, fresh.body)).toEqual({
+      action: 'stamp',
+      body: fresh.body,
+    });
   });
 });
 

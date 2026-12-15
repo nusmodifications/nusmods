@@ -316,3 +316,6 @@ $RECYCLE.BIN/
 
 # asdf versions
 .tool-versions
+
+# local demo harnesses (venue batch flow demos) — never ship in a PR
+website/scripts/demo-*

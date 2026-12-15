@@ -6,7 +6,11 @@ import {
   postVenueFeedback,
   proposalCommentBody,
 } from './venue-feedback';
-import { parseProposalComment, stableKey, withResolvedLedgerEntry } from '../utils/venue-batch';
+import {
+  parseProposalComment,
+  resolutionDigest,
+  withResolvedLedgerEntry,
+} from '../utils/venue-batch';
 
 const PROPOSAL_MARKER = '<!-- venue-proposal v1 -->';
 
@@ -357,16 +361,16 @@ describe('getVenueProposals', () => {
 
     expect(second.statusCode).toBe(200);
     // Only the first request fanned out to GitHub's label endpoints
-    // (batch PRs + queue + legacy issues).
+    // (batch PRs + queue comments + queue ledger + legacy issues).
     const labelLookups = calls.filter((call) => call.url.includes('labels='));
-    expect(labelLookups).toHaveLength(3);
+    expect(labelLookups).toHaveLength(4);
   });
 
   it('hides ledgered proposals and shows open legacy corrections', async () => {
     const marker = '<!-- venue-proposal v1 -->';
     const ledgerBody = withResolvedLedgerEntry('Queue intro.', {
       id: 90,
-      digest: stableKey({ floor: 3 }),
+      digest: resolutionDigest('COM1-B108', { floor: 3 }),
     });
     const { mock } = createFetchMock({
       activePrs: [{ number: 55, pull_request: {} }],

@@ -15,6 +15,8 @@
 import { canonicalVenueCode, validateSubmission } from '../utils/venue-patch';
 import type { Submission, VenueEntry, VenuePatch } from '../utils/venue-patch';
 import {
+  GH_MAX_PAGES,
+  MAX_BATCH_PRS_READ,
   PROPOSAL_MARKER,
   REVIEW_INDEX_HEADER,
   isResolutionLedgered,
@@ -87,10 +89,9 @@ async function gh<T = unknown>(pathname: string, options: RequestInit = {}): Pro
 async function ghPaginated(pathname: string): Promise<GhIssue[]> {
   const items: GhIssue[] = [];
   const separator = pathname.includes('?') ? '&' : '?';
-  // 50 pages x 100 = 5000 comments per source; the guard catches runaway
+  // GH_MAX_PAGES x 100 comments per source: the guard catches runaway
   // pagination rather than capping realistic batch PRs.
-  const maxPages = 50;
-  for (let page = 1; page <= maxPages; page++) {
+  for (let page = 1; page <= GH_MAX_PAGES; page++) {
     const batch = await gh<GhIssue[]>(`${pathname}${separator}per_page=100&page=${page}`);
     if (!Array.isArray(batch)) {
       throw new Error(`expected a JSON array from ${pathname}`);
@@ -100,7 +101,7 @@ async function ghPaginated(pathname: string): Promise<GhIssue[]> {
       return items;
     }
   }
-  throw new Error(`pagination truncated after ${maxPages} pages for ${pathname}`);
+  throw new Error(`pagination truncated after ${GH_MAX_PAGES} pages for ${pathname}`);
 }
 
 async function findActiveBatchPr(): Promise<GhIssue | null> {
@@ -109,16 +110,16 @@ async function findActiveBatchPr(): Promise<GhIssue | null> {
 }
 
 // The form's proposal list scans the same scope the batch flow carries
-// forward over (recent batch PRs in any state), so a proposal still pending
-// on a closed predecessor is visible to reporters instead of being
-// re-submitted. The 30s corpus cache amortises the extra reads.
-const MAX_BATCH_PRS_SCANNED = 10;
+// forward over (the shared MAX_BATCH_PRS_READ of recent batch PRs in any
+// state), so a proposal still pending on a closed predecessor is visible to
+// reporters instead of being re-submitted. The 30s corpus cache amortises
+// the extra reads.
 async function findBatchPrs(): Promise<GhIssue[]> {
   const issues = await ghPaginated(`/issues?labels=${encodeURIComponent(ACTIVE_LABEL)}&state=all`);
   return issues
     .filter((issue) => issue.pull_request)
     .sort((a, b) => b.number - a.number)
-    .slice(0, MAX_BATCH_PRS_SCANNED);
+    .slice(0, MAX_BATCH_PRS_READ);
 }
 
 async function findQueueIssue(): Promise<GhIssue | null> {
@@ -184,6 +185,10 @@ export const postVenueFeedback: Handler = async (req, res) => {
   // Once the active batch PR's body carries the review index, that batch is
   // built and frozen: late submissions queue instead of landing on a PR whose
   // diff and review index no longer include them.
+  // Accepted residual (documented): a submission landing between the batch's
+  // scan and its published header still reaches the PR and misses the
+  // snapshot; the as-of stamp plus the refresh-before-merge instruction are
+  // the human-side mitigation — merging is human-only by invariant 2.
   const frozen =
     active !== null &&
     typeof (active as { body?: unknown }).body === 'string' &&
@@ -239,9 +244,13 @@ export const getVenueProposals: Handler = async (req, res) => {
       sources.push(...(await ghPaginated(`/issues/${issue.number}/comments`)));
     }
 
-    // Resolution ledger (oldest queue issue body): ledgered comments are
-    // already reflected in venues.json and stay hidden.
-    const ledger = parseResolvedLedger(queues[0]?.body);
+    // Resolution ledger: union across ALL queue-labeled issues in any state —
+    // closing or replacing the oldest queue must not drop resolution history
+    // for comments still readable on batch PRs.
+    const ledgerIssues = (
+      await ghPaginated(`/issues?labels=${encodeURIComponent(QUEUE_LABEL)}&state=all`)
+    ).filter((issue) => !issue.pull_request);
+    const ledger = ledgerIssues.flatMap((issue) => parseResolvedLedger(issue.body));
 
     const batchParsed = sources
       .map(parseProposalComment)
@@ -297,14 +306,17 @@ export const getVenueProposals: Handler = async (req, res) => {
       const picked = candidates[candidates.length - 1];
       if (picked) legacyParsed.push(picked);
     }
-    const batchKeys = new Set(batchParsed.map((p) => `${p.venue}|${stableKey(p.patch)}`));
+    const batchKeys = new Set(
+      batchParsed.map((p) => `${canonicalVenueCode(p.venue, knownCodes)}|${stableKey(p.patch)}`),
+    );
 
     proposalCorpus = {
       parsed: [
         ...batchParsed,
         ...legacyParsed.filter(
           (p) =>
-            !isSatisfiedByBaseline(p, venues) && !batchKeys.has(`${p.venue}|${stableKey(p.patch)}`),
+            !isSatisfiedByBaseline(p, venues) &&
+            !batchKeys.has(`${canonicalVenueCode(p.venue, knownCodes)}|${stableKey(p.patch)}`),
         ),
       ],
       expiresAt: Date.now() + PROPOSAL_CACHE_TTL_MS,
@@ -323,5 +335,3 @@ export const getVenueProposals: Handler = async (req, res) => {
 
   res.json({ proposals });
 };
-
-export { findActiveBatchPr };

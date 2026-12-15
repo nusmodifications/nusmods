@@ -11,6 +11,7 @@
  *   keys on existing entries survive.
  */
 
+import { createHash } from 'crypto';
 import {
   canonicalVenueCode,
   validateProposal,
@@ -99,10 +100,23 @@ export function stableKey(value: unknown): string {
   return JSON.stringify(value);
 }
 
-/** Extracts the first fenced code block from a string, or undefined. */
-export function getCodeBlock(text: unknown): string | undefined {
-  if (typeof text !== 'string') return undefined;
-  const lines = text.trim().split('\n');
+/**
+ * How many of the most recent labeled batch PRs (any state) the batch scan
+ * and the form's proposal list both read: one constant, two consumers, so
+ * the form can never show a different proposal set than the batch applies.
+ */
+export const MAX_BATCH_PRS_READ = 10;
+
+/** Pagination guard shared by both GitHub readers (50 pages x 100). */
+export const GH_MAX_PAGES = 50;
+
+/**
+ * All fenced code blocks in a string, in order. One fence state machine for
+ * every consumer (first block = comment proposal, last block = legacy issue
+ * proposal) so fence-handling changes cannot desync proposal parsing.
+ */
+export function fencedBlocks(text: string): string[] {
+  const lines = text.split('\n');
   const blocks: string[] = [];
   let currentBlock = '';
   let inCodeBlock = false;
@@ -121,7 +135,13 @@ export function getCodeBlock(text: unknown): string | undefined {
       currentBlock += `${line}\n`;
     }
   }
-  return blocks[0];
+  return blocks;
+}
+
+/** Extracts the first fenced code block from a string, or undefined. */
+export function getCodeBlock(text: unknown): string | undefined {
+  if (typeof text !== 'string') return undefined;
+  return fencedBlocks(text.trim())[0];
 }
 
 export const RESOLVED_LEDGER_MARKER = '<!-- venue-batch-resolved-ledger -->';
@@ -129,25 +149,58 @@ export const RESOLVED_LEDGER_MARKER = '<!-- venue-batch-resolved-ledger -->';
 export type ResolvedLedgerEntry = { id: number; digest: string };
 
 /**
- * Resolution ledger: records which proposal comments were already reflected
- * in venues.json, as comment id + a digest of the validated patch. Stored on
- * OUR queue issue body, never on the author's comment — editing authors'
- * comments is inherently clobber-prone (a read-modify-write race can
- * overwrite an edit made between our read and write), so resolution is
- * recorded separately and readers filter ledgered comments out.
- * The digest makes resolution content-bound: if the author later edits the
- * comment into different content, it stops matching and resurfaces as a
- * pending proposal; identical content stays resolved forever and can never
- * resurface to revert a later correction.
+ * Resolution identity: a fixed-length digest over the FULL validated
+ * proposal — canonical venue AND patch. Venue-bound so editing a resolved
+ * comment into a different venue cannot hide the new venue's pending
+ * correction; fixed-length so the ledger body stays small and its JSON can
+ * never contain backticks or marker text that would corrupt serialization.
  */
+export function resolutionDigest(venue: string, patch: VenuePatch): string {
+  return createHash('sha256')
+    .update(`${canonicalVenueCode(venue, undefined)}|${stableKey(patch)}`)
+    .digest('hex');
+}
+
+/**
+ * Resolution ledger: records which proposal comments were already reflected
+ * in venues.json, as comment id + resolution digest. Stored on OUR queue
+ * issue body (line-anchored marker + fenced JSON block), never on the
+ * author's comment — editing authors' comments is inherently clobber-prone.
+ *
+ * Entries are append-only per (id, digest): resolving A, editing to B,
+ * resolving B and restoring A keeps ALL three records, so no previously
+ * resolved content can resurface and revert a later correction. A digest
+ * that no longer matches the comment's current content means the author
+ * edited it: the proposal resurfaces as pending and is re-evaluated.
+ */
+function ledgerBlockLines(entries: ResolvedLedgerEntry[]): string[] {
+  return [RESOLVED_LEDGER_MARKER, '```json', JSON.stringify(entries, null, 2), '```'];
+}
+
+function findLedgerBlockLines(lines: string[]): {
+  marker: number;
+  open: number;
+  close: number;
+} {
+  const marker = lines.findIndex((line) => line.trim() === RESOLVED_LEDGER_MARKER);
+  if (marker === -1) return { marker: -1, open: -1, close: -1 };
+  const open = lines.findIndex(
+    (line, index) => index > marker && line.trimStart().startsWith('```'),
+  );
+  const close =
+    open === -1
+      ? -1
+      : lines.findIndex((line, index) => index > open && line.trimStart().startsWith('```'));
+  return { marker, open, close };
+}
+
 export function parseResolvedLedger(queueBody: unknown): ResolvedLedgerEntry[] {
-  if (typeof queueBody !== 'string' || !queueBody.includes(RESOLVED_LEDGER_MARKER)) {
-    return [];
-  }
-  const code = getCodeBlock(queueBody.split(RESOLVED_LEDGER_MARKER).slice(1).join(''));
-  if (!code) return [];
+  if (typeof queueBody !== 'string') return [];
+  const lines = queueBody.split('\n');
+  const { marker, open, close } = findLedgerBlockLines(lines);
+  if (marker === -1 || open === -1 || close === -1) return [];
   try {
-    const parsed = JSON.parse(code) as unknown;
+    const parsed = JSON.parse(lines.slice(open + 1, close).join('\n')) as unknown;
     if (!Array.isArray(parsed)) return [];
     return parsed.filter(
       (entry): entry is ResolvedLedgerEntry =>
@@ -161,21 +214,29 @@ export function parseResolvedLedger(queueBody: unknown): ResolvedLedgerEntry[] {
   }
 }
 
-/** Appends an entry to the ledger fenced block in a queue-issue body. */
+/**
+ * Adds an entry to the ledger block of a queue-issue body. The block is
+ * replaced line-anchored (marker line, then its fenced JSON), so proposal
+ * text elsewhere in the body — even containing marker strings or stray
+ * fences — can never corrupt it. Digests are hex, so the block content can
+ * never itself contain fences.
+ */
 export function withResolvedLedgerEntry(queueBody: string, entry: ResolvedLedgerEntry): string {
   const ledger = parseResolvedLedger(queueBody);
-  const next = [...ledger.filter((e) => e.id !== entry.id), entry];
-  const block = [RESOLVED_LEDGER_MARKER, '```json', JSON.stringify(next, null, 2), '```'].join(
-    '\n',
-  );
-  const existing = queueBody.indexOf(RESOLVED_LEDGER_MARKER);
-  if (existing === -1) {
-    return `${queueBody.trimEnd()}\n\n${block}\n`;
+  const next = [...ledger.filter((e) => !(e.id === entry.id && e.digest === entry.digest)), entry];
+  const block = ledgerBlockLines(next);
+  const lines = queueBody.split('\n');
+  const { marker, open, close } = findLedgerBlockLines(lines);
+  if (marker === -1 || open === -1 || close === -1) {
+    const head = lines.slice(0, marker === -1 ? lines.length : marker).join('\n');
+    return `${head.trimEnd()}\n\n${block.join('\n')}\n`;
   }
-  const head = queueBody.slice(0, existing);
-  const tailIndex = queueBody.indexOf('```', queueBody.indexOf('```', existing) + 3);
-  const tail = tailIndex === -1 ? '' : queueBody.slice(tailIndex + 3);
-  return `${head.trimEnd()}\n\n${block}\n${tail.trimStart()}\n`;
+  const head = lines.slice(0, marker).join('\n').trimEnd();
+  const tail = lines
+    .slice(close + 1)
+    .join('\n')
+    .trimStart();
+  return `${head}\n\n${block.join('\n')}\n${tail ? `\n${tail}` : ''}`;
 }
 
 /** True when a parsed comment is already recorded as resolved. */
@@ -185,7 +246,7 @@ export function isResolutionLedgered(
   parsed: { venue: string; patch: VenuePatch },
 ): boolean {
   if (typeof comment.id !== 'number') return false;
-  const digest = stableKey(parsed.patch);
+  const digest = resolutionDigest(parsed.venue, parsed.patch);
   return ledger.some((entry) => entry.id === comment.id && entry.digest === digest);
 }
 
@@ -251,24 +312,7 @@ export function parseLegacyIssueProposal(body: unknown): {
   patch: VenuePatch;
 } | null {
   if (typeof body !== 'string') return null;
-  const blocks: string[] = [];
-  let currentBlock = '';
-  let inCodeBlock = false;
-  for (const line of body.trim().split('\n')) {
-    if (line.indexOf('```') === 0) {
-      if (inCodeBlock) {
-        inCodeBlock = false;
-        blocks.push(currentBlock.trim());
-        currentBlock = '';
-      } else {
-        inCodeBlock = true;
-      }
-      continue;
-    }
-    if (inCodeBlock) {
-      currentBlock += `${line}\n`;
-    }
-  }
+  const blocks = fencedBlocks(body.trim());
   const last = blocks[blocks.length - 1];
   if (!last) return null;
 
@@ -394,12 +438,13 @@ export function computePatchedVenues(
         incomplete.push({ canonical, venue: entry.venue, patch: entry.patch });
         continue;
       }
-      newKeys.push(entry.venue);
+      newKeys.push(canonical);
     }
-    next[existingKey ?? entry.venue] = patchVenueEntry(
-      venues[existingKey ?? entry.venue],
-      entry.patch,
-    );
+    // New venues land under the CANONICAL code (the same identity the review
+    // index heading renders), not the reporter's raw casing: two proposals
+    // for "zzz-1" and "ZZZ-1" must produce one key, not whichever comment
+    // arrived first.
+    next[existingKey ?? canonical] = patchVenueEntry(venues[existingKey ?? canonical], entry.patch);
   }
   return { venues: next, newKeys, incomplete };
 }
@@ -532,7 +577,7 @@ export function buildBodyIndex(
  * generated commit is self-inflicted, and the lease plus this guard cover the
  * realistic cases.
  */
-const BATCH_COMMIT_SUBJECTS = [
+export const BATCH_COMMIT_SUBJECTS = [
   'chore(venues): batch proposal changes',
   'chore(venues): batch review index',
 ];
@@ -661,9 +706,16 @@ export function isSatisfiedByBaseline(
 export function resolutionDecision(
   freshComment: { body?: unknown } | null,
   venues: Record<string, VenueEntry>,
+  scannedBody?: unknown,
 ): ResolutionDecision {
   const body = freshComment?.body;
   if (typeof body !== 'string') {
+    return { action: 'skip' };
+  }
+  // Equality guard: if the author edited the comment between scan and mark,
+  // recording anything now would overwrite their edit — leave it pending;
+  // the next run re-evaluates the edited content instead.
+  if (scannedBody !== undefined && body !== scannedBody) {
     return { action: 'skip' };
   }
   const parsed = parseProposalComment(freshComment);
