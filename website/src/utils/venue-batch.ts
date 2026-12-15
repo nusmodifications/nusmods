@@ -236,11 +236,12 @@ function findLedgerSpans(lines: string[]): LedgerSpan[] {
  *
  * A block is OURS iff it yields at least one valid WRITER-SHAPED entry: a
  * nonempty JSON array with a positive safe-integer comment id and a 64-char
- * lowercase-hex digest (exactly what resolutionDigest emits). Corrupt
- * elements beside valid ones (a stray null, a hand-edit slip) are corruption:
- * the reader recovers the valid records — a dropped resolution would
- * reactivate a superseded proposal — and the writer drops the corrupt
- * elements when it consolidates the block.
+ * lowercase-hex digest (exactly what resolutionDigest emits). Recovered
+ * entries are normalized to { id, digest }: extra keys on an element never
+ * ride into the canonical block. Corrupt elements beside valid ones (a stray
+ * null, a hand-edit slip) are corruption: the reader recovers the valid
+ * records — a dropped resolution would reactivate a superseded proposal —
+ * and the writer drops the corrupt elements when it consolidates the block.
  *
  * ZERO valid entries makes the block foreign content (empty array, [1,2],
  * {"id":1,"digest":"example"}, unparseable JSON): it is preserved untouched,
@@ -252,16 +253,21 @@ function ledgerEntriesOf(lines: string[], span: LedgerSpan): ResolvedLedgerEntry
   try {
     const parsed = JSON.parse(lines.slice(span.open + 1, span.close).join('\n')) as unknown;
     if (!Array.isArray(parsed) || parsed.length === 0) return null;
-    const entries = parsed.filter(
-      (entry): entry is ResolvedLedgerEntry =>
-        entry !== null &&
-        typeof entry === 'object' &&
-        typeof (entry as ResolvedLedgerEntry).id === 'number' &&
-        Number.isSafeInteger((entry as ResolvedLedgerEntry).id) &&
-        (entry as ResolvedLedgerEntry).id > 0 &&
-        typeof (entry as ResolvedLedgerEntry).digest === 'string' &&
-        /^[0-9a-f]{64}$/.test((entry as ResolvedLedgerEntry).digest),
-    );
+    const entries = parsed
+      .filter(
+        (entry): entry is ResolvedLedgerEntry =>
+          entry !== null &&
+          typeof entry === 'object' &&
+          typeof (entry as ResolvedLedgerEntry).id === 'number' &&
+          Number.isSafeInteger((entry as ResolvedLedgerEntry).id) &&
+          (entry as ResolvedLedgerEntry).id > 0 &&
+          typeof (entry as ResolvedLedgerEntry).digest === 'string' &&
+          /^[0-9a-f]{64}$/.test((entry as ResolvedLedgerEntry).digest),
+      )
+      // Normalize to { id, digest }: writer output never carries extra
+      // keys, so any others on an element are dropped here rather than
+      // laundered into the canonical block.
+      .map(({ id, digest }) => ({ id, digest }));
     // At least one valid writer-shaped entry makes this OUR block; zero
     // means foreign content, which must never be consumed.
     if (entries.length === 0) return null;

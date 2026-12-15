@@ -677,6 +677,27 @@ describe('resolution ledger', () => {
     expect(parseResolvedLedger(result)).toEqual([{ id: 1, digest: 'a'.repeat(64) }]);
   });
 
+  it('normalizes entries to {id, digest}, dropping extra keys', () => {
+    // Maintainability LOW: the guard checks id/digest validity but must not
+    // carry extra keys from a foreign element into the canonical block —
+    // writer output never has any.
+    const digest = 'a'.repeat(64);
+    const body = [
+      RESOLVED_LEDGER_MARKER,
+      '```json',
+      JSON.stringify([{ id: 1, digest, payload: '<script>alert(1)</script>' }], null, 2),
+      '```',
+    ].join('\n');
+    expect(parseResolvedLedger(body)).toEqual([{ id: 1, digest }]);
+
+    const result = withResolvedLedgerEntry(body, { id: 2, digest: 'b'.repeat(64) });
+    expect(result).not.toContain('script');
+    expect(parseResolvedLedger(result)).toEqual([
+      { id: 1, digest },
+      { id: 2, digest: 'b'.repeat(64) },
+    ]);
+  });
+
   it('ignores bodies without a ledger', () => {
     expect(parseResolvedLedger('plain queue body')).toEqual([]);
     expect(parseResolvedLedger(undefined)).toEqual([]);
