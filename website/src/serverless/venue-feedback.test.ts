@@ -14,7 +14,7 @@ type Call = { url: string; method: string; body?: string };
 
 function createFetchMock(
   options: {
-    activePrs?: { number: number; pull_request: unknown }[];
+    activePrs?: { number: number; pull_request: unknown; body?: unknown }[];
     /** Batch PRs visible with state=all (GET scans closed/merged ones too). */
     allActivePrs?: { number: number; pull_request: unknown }[];
     queueIssues?: { number: number }[];
@@ -145,6 +145,47 @@ describe('postVenueFeedback', () => {
     expect(commentPost).toBeDefined();
     expect(commentPost?.body).toContain(PROPOSAL_MARKER);
     expect(res.body).toMatchObject({ queued: false });
+  });
+
+  it('routes late submissions to the queue once the batch is published', async () => {
+    const { mock, calls } = createFetchMock({
+      activePrs: [
+        { number: 55, pull_request: {}, body: '## Venue batch review index\n\nProposals...' },
+      ],
+      queueIssues: [{ number: 42 }],
+    });
+    vi.stubGlobal('fetch', mock);
+    vi.stubEnv('GITHUB_API_TOKEN', 'test-token');
+
+    const res = mockRes();
+    await postVenueFeedback({ body: validBody } as never, res as never);
+
+    expect(res.statusCode).toBe(202);
+    expect(res.body).toMatchObject({ queued: true });
+    expect((res.body as { message: string }).message).toContain('already published');
+    expect(
+      calls.find((call) => call.method === 'POST' && call.url.includes('/issues/42/comments')),
+    ).toBeDefined();
+    expect(
+      calls.find((call) => call.method === 'POST' && call.url.includes('/issues/55/comments')),
+    ).toBeUndefined();
+  });
+
+  it('records on the active PR while its batch is unbuilt', async () => {
+    const { mock, calls } = createFetchMock({
+      activePrs: [{ number: 55, pull_request: {}, body: 'venue batch under construction' }],
+    });
+    vi.stubGlobal('fetch', mock);
+    vi.stubEnv('GITHUB_API_TOKEN', 'test-token');
+
+    const res = mockRes();
+    await postVenueFeedback({ body: validBody } as never, res as never);
+
+    expect(res.statusCode).toBe(202);
+    expect(res.body).toMatchObject({ queued: false });
+    expect(
+      calls.find((call) => call.method === 'POST' && call.url.includes('/issues/55/comments')),
+    ).toBeDefined();
   });
 
   it('queues on the tracking issue when no batch PR is open', async () => {

@@ -14,7 +14,12 @@
 
 import { canonicalVenueCode, validateSubmission } from '../utils/venue-patch';
 import type { Submission, VenueEntry, VenuePatch } from '../utils/venue-patch';
-import { PROPOSAL_MARKER, isSatisfiedByBaseline, parseProposalComment } from '../utils/venue-batch';
+import {
+  PROPOSAL_MARKER,
+  REVIEW_INDEX_HEADER,
+  isSatisfiedByBaseline,
+  parseProposalComment,
+} from '../utils/venue-batch';
 import type { ParsedProposal } from '../utils/venue-batch';
 import type { Handler } from './handler';
 import venuesJson from '../data/venues.json';
@@ -169,8 +174,18 @@ export const postVenueFeedback: Handler = async (req, res) => {
   }
 
   const active = await findActiveBatchPr();
-  const queued = !active;
-  const target = active ?? (await findQueueIssue()) ?? (await createQueueIssueAndPickOldest());
+  // Once the active batch PR's body carries the review index, that batch is
+  // built and frozen: late submissions queue instead of landing on a PR whose
+  // diff and review index no longer include them.
+  const frozen =
+    active !== null &&
+    typeof (active as { body?: unknown }).body === 'string' &&
+    (active as { body: string }).body.includes(REVIEW_INDEX_HEADER);
+  const queued = !active || frozen;
+  const target =
+    active !== null && !frozen
+      ? active
+      : ((await findQueueIssue()) ?? (await createQueueIssueAndPickOldest()));
 
   await gh(`/issues/${target.number}/comments`, {
     method: 'POST',
@@ -178,9 +193,11 @@ export const postVenueFeedback: Handler = async (req, res) => {
   });
 
   res.status(202).json({
-    message: queued
-      ? 'Queued for the next venue batch — a maintainer will open it shortly.'
-      : 'Recorded on the active venue batch for maintainer review.',
+    message: frozen
+      ? 'This venue batch is already published — queued for the next batch so it is reviewed alongside future proposals.'
+      : queued
+        ? 'Queued for the next venue batch — a maintainer will open it shortly.'
+        : 'Recorded on the active venue batch for maintainer review.',
     queued,
   });
 

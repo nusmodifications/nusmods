@@ -50,6 +50,9 @@ import {
   foreignBatchSubjects,
   batchPrPushTarget,
   isSatisfiedByBaseline,
+  getCodeBlock,
+  stableKey,
+  PROPOSAL_MARKER,
   PROPOSAL_RESOLVED_MARKER,
 } from '../src/utils/venue-batch';
 import type {
@@ -59,7 +62,8 @@ import type {
   ParsedProposal,
   PrHeadInfo,
 } from '../src/utils/venue-batch';
-import type { VenueEntry } from '../src/utils/venue-patch';
+import { canonicalVenueCode, validateProposal } from '../src/utils/venue-patch';
+import type { VenueEntry, VenuePatch } from '../src/utils/venue-patch';
 
 type GhIssue = {
   number: number;
@@ -234,6 +238,9 @@ async function collectProposals(venues: Record<string, VenueEntry>): Promise<{
 /**
  * Open corrections from the pre-batch `venue data` issue flow, for the
  * carry-over section of the review index. Never applied automatically.
+ * The latest valid proposal wins: issue body first, then comments in
+ * chronological order (the retired apply script read both; corrections
+ * supplied only in a comment must not be missed).
  */
 async function collectLegacyProposals(): Promise<LegacyProposal[]> {
   const issues = await ghPaginated<GhIssue>(
@@ -242,16 +249,100 @@ async function collectLegacyProposals(): Promise<LegacyProposal[]> {
   const legacy: LegacyProposal[] = [];
   for (const issue of issues) {
     if (issue.pull_request || SKIP_LEGACY_ISSUES.has(issue.number)) continue;
-    const proposal = parseLegacyIssueProposal(issue.body);
-    if (!proposal) continue;
+    const issueUrl = issue.html_url ?? '';
+    let picked: { venue: string; patch: VenuePatch; url: string; author?: string } | null = null;
+    const fromBody = parseLegacyIssueProposal(issue.body);
+    if (fromBody) {
+      picked = { ...fromBody, url: issueUrl, author: issue.user?.login };
+    }
+    const comments = await ghPaginated<GhComment>(`/issues/${issue.number}/comments`);
+    for (const comment of comments) {
+      const fromComment = parseLegacyIssueProposal(comment.body);
+      if (fromComment) {
+        picked = { ...fromComment, url: comment.html_url ?? issueUrl, author: comment.user?.login };
+      }
+    }
+    if (!picked) continue;
     legacy.push({
-      ...proposal,
+      venue: picked.venue,
+      patch: picked.patch,
       issueNumber: issue.number,
-      issueUrl: issue.html_url ?? '',
-      author: issue.user?.login,
+      issueUrl,
+      author: picked.author,
+      sourceUrl: picked.url,
     });
   }
   return legacy;
+}
+
+/**
+ * Carries unresolved contested patches onto the queue issue so they cannot
+ * age out of the ten-PR read window: a contested proposal whose batch PR
+ * rolled over would otherwise vanish, leaving its competitor applicable.
+ * Dedupes against every queue comment (resolved ones included, via the
+ * lenient parse) so a carry is posted at most once per patch.
+ */
+async function carryUnresolvedContested(
+  grouped: GroupedProposals,
+  venues: Record<string, VenueEntry>,
+): Promise<number> {
+  const queues = await findQueueIssues();
+  const queue =
+    queues[0] ??
+    (await gh<{ number: string }>('/issues', {
+      method: 'POST',
+      body: JSON.stringify({
+        title: 'Venue batch queue',
+        labels: [QUEUE_LABEL],
+        body: 'Proposals posted here are picked up by the next venue batch PR.',
+      }),
+    }));
+  const rawComments = await ghPaginated<GhComment>(`/issues/${queue.number}/comments`);
+  const known = new Set<string>();
+  for (const comment of rawComments) {
+    const lenient = lenientProposalOf(comment);
+    if (lenient) {
+      known.add(
+        `${canonicalVenueCode(lenient.venue, Object.keys(venues))}|${stableKey(lenient.patch)}`,
+      );
+    }
+  }
+  let posted = 0;
+  for (const [canonical, entries] of grouped.contested) {
+    for (const entry of entries) {
+      const key = `${canonical}|${stableKey(entry.patch)}`;
+      if (known.has(key)) continue;
+      known.add(key);
+      await gh(`/issues/${queue.number}/comments`, {
+        method: 'POST',
+        body: JSON.stringify({
+          body: [
+            PROPOSAL_MARKER,
+            '',
+            '```json',
+            JSON.stringify({ [entry.venue]: entry.patch }, null, 2),
+            '```',
+            '',
+            `Carried over from a batch PR so it stays pending until resolved (originally @${entry.source.login ?? 'unknown'}).`,
+          ].join('\n'),
+        }),
+      });
+      posted += 1;
+    }
+  }
+  return posted;
+}
+
+/** Parses a comment's fenced proposal ignoring the resolved marker. */
+function lenientProposalOf(comment: GhComment): { venue: string; patch: VenuePatch } | null {
+  const code = getCodeBlock(comment.body);
+  if (!code) return null;
+  try {
+    const parsed = validateProposal(JSON.parse(code));
+    return parsed.ok ? { venue: parsed.venue, patch: parsed.patch } : null;
+  } catch {
+    return null;
+  }
 }
 
 type RefreshResult = {
@@ -261,6 +352,7 @@ type RefreshResult = {
   newKeys: string[];
   incomplete: IncompleteProposal[];
   legacy: LegacyProposal[];
+  legacyManual: LegacyProposal[];
   resolvedCandidates: { id: unknown; body: unknown }[];
 };
 
@@ -272,10 +364,31 @@ async function refresh(): Promise<RefreshResult> {
   // maintainer work in the two data files (open() checks too, pre-checkout).
   assertBatchFilesClean();
   const venues = loadBaselineVenues();
+  const knownCodes = Object.keys(venues);
 
   const { relevant: proposals, resolvedCandidates } = await collectProposals(venues);
-  const grouped = routeCaseAmbiguous(groupProposals(proposals, Object.keys(venues)), venues);
   const legacy = await collectLegacyProposals();
+  // Legacy proposals participate in contest detection: a new proposal
+  // conflicting with an open legacy correction becomes contested instead of
+  // auto-applied. Legacy-only venues are pulled back out of `applied` into
+  // the carry-over appendix — legacy changes stay manual, always.
+  const legacyAsProposals: ParsedProposal[] = legacy.map((l) => ({
+    venue: l.venue,
+    patch: l.patch,
+    source: { login: l.author, association: 'legacy-issue', url: l.sourceUrl ?? l.issueUrl },
+  }));
+  const grouped = routeCaseAmbiguous(
+    groupProposals([...proposals, ...legacyAsProposals], knownCodes),
+    venues,
+  );
+  const legacyManual: LegacyProposal[] = [];
+  for (const [canonical, entry] of grouped.applied) {
+    if (entry.sources.length > 0 && entry.sources.every((s) => s.association === 'legacy-issue')) {
+      grouped.applied.delete(canonical);
+      const match = legacy.find((l) => canonicalVenueCode(l.venue, knownCodes) === canonical);
+      if (match) legacyManual.push(match);
+    }
+  }
   const { venues: patched, newKeys, incomplete } = computePatchedVenues(grouped.applied, venues);
 
   // Incomplete proposals are not applied, so they must not also render as
@@ -287,18 +400,34 @@ async function refresh(): Promise<RefreshResult> {
   // The committed copies end with a trailing newline; keep diffs clean.
   fs.writeFileSync(VENUES_PATH, `${JSON.stringify(patched, null, 2)}\n`);
   fs.writeFileSync(OPTIMISER_PATH, `${JSON.stringify(patched, null, 2)}\n`);
-  fs.writeFileSync(INDEX_PATH, buildBodyIndex(grouped, patched, { legacy, incomplete }));
+  fs.writeFileSync(
+    INDEX_PATH,
+    buildBodyIndex(grouped, patched, {
+      legacy: legacyManual,
+      incomplete,
+      asOf: new Date().toISOString(),
+    }),
+  );
 
   console.log(
     `applied: ${grouped.applied.size} venue(s), contested: ${grouped.contested.size}, ` +
       `new keys: ${newKeys.length || 'none'}, incomplete: ${incomplete.length || 'none'}, ` +
-      `legacy carry-over: ${legacy.length}`,
+      `legacy carry-over: ${legacyManual.length} of ${legacy.length}`,
   );
   for (const [canonical] of grouped.contested) {
     console.error(`⚠ contested, not applied: ${canonical}`);
   }
   console.log(`review index written to ${INDEX_PATH}`);
-  return { venues, grouped, patched, newKeys, incomplete, legacy, resolvedCandidates };
+  return {
+    venues,
+    grouped,
+    patched,
+    newKeys,
+    incomplete,
+    legacy,
+    legacyManual,
+    resolvedCandidates,
+  };
 }
 
 function assertBatchFilesClean() {
@@ -649,6 +778,17 @@ async function openInner() {
   }
 
   await markResolved(resolvedCandidates, baseline);
+
+  // Unresolved contested patches must survive beyond the ten-PR read window:
+  // carry them to the queue issue so a future batch still sees them contesting.
+  try {
+    const carries = await carryUnresolvedContested(grouped, baseline);
+    if (carries > 0) {
+      console.log(`${carries} unresolved contested proposal(s) carried to the queue issue`);
+    }
+  } catch (err) {
+    console.error(`⚠ could not carry contested proposals to the queue: ${err.message}`);
+  }
 }
 
 const mode = process.argv[2] ?? 'refresh';

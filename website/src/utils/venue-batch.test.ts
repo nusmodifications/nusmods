@@ -263,6 +263,45 @@ describe('stableKey', () => {
   });
 });
 
+describe('buildBodyIndex rendering', () => {
+  it('fences every patch so untrusted text cannot render as Markdown', () => {
+    const grouped = groupProposals(
+      [
+        {
+          venue: 'COM1-B108',
+          patch: { roomName: '[click](http://evil)' },
+          source: { login: 'a' },
+        },
+      ],
+      ['COM1-B108'],
+    );
+    const index = buildBodyIndex(grouped, {}, { asOf: '2026-12-15T00:00:00.000Z' });
+    expect(index).toContain('```json');
+    expect(index).not.toContain('- patch: [click]');
+    expect(index).toContain('as considered at 2026-12-15T00:00:00.000Z');
+  });
+
+  it('contests a new proposal against an open legacy correction', () => {
+    const grouped = groupProposals(
+      [
+        { venue: 'COM1-B108', patch: { floor: 3 }, source: { login: 'student' } },
+        {
+          venue: 'COM1-B108',
+          patch: { floor: 4 },
+          source: {
+            login: 'legacy-reporter',
+            association: 'legacy-issue',
+            url: 'https://x/issues/1',
+          },
+        },
+      ],
+      ['COM1-B108'],
+    );
+    expect(grouped.applied.size).toBe(0);
+    expect(grouped.contested.get('COM1-B108')).toHaveLength(2);
+  });
+});
+
 describe('foreignBatchSubjects', () => {
   it('flags commits the batch script did not create', () => {
     expect(

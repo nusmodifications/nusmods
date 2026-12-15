@@ -65,6 +65,8 @@ export type LegacyProposal = {
   issueNumber: number;
   issueUrl: string;
   author?: string;
+  /** Comment that supplied the patch, when it did not come from the body. */
+  sourceUrl?: string;
 };
 
 export type IncompleteProposal = {
@@ -80,6 +82,8 @@ export type PrHeadInfo = {
 };
 
 export type ResolutionDecision = { action: 'stamp'; body: string } | { action: 'skip' };
+
+export const REVIEW_INDEX_HEADER = '## Venue batch review index';
 
 /**
  * Order-insensitive canonicalisation of a value for identity comparison:
@@ -395,16 +399,24 @@ export function buildBodyIndex(
   extras: {
     legacy?: LegacyProposal[];
     incomplete?: { venue: string; patch: VenuePatch }[];
+    asOf?: string;
   } = {},
 ): string {
-  const { legacy = [], incomplete = [] } = extras;
-  const lines = ['## Venue batch review index', ''];
+  const { legacy = [], incomplete = [], asOf } = extras;
+  const lines = [REVIEW_INDEX_HEADER, ''];
   lines.push(
     'Each proposal below must be verified against NUS sources or an independent',
     'campus map before the merge (the #4604 operating rule). Contested venues',
     'are NOT applied — select or defer them in review.',
     '',
   );
+  if (asOf) {
+    lines.push(
+      `Proposals as considered at ${asOf}. Submissions after this go to the`,
+      'queue issue — run refresh/open again before merging to pick them up.',
+      '',
+    );
+  }
 
   for (const [canonical, entry] of grouped.applied) {
     lines.push(`### ${canonical}`);
@@ -413,7 +425,9 @@ export function buildBodyIndex(
         `- proposed by @${source.login ?? 'unknown'} (${source.association ?? 'unknown'})`,
       );
     }
-    lines.push(`- patch: ${JSON.stringify(entry.patch)}`);
+    // Patches render as fenced JSON: untrusted text must never reach the
+    // index as live Markdown (links, mentions, HTML).
+    lines.push('- patch:', '```json', JSON.stringify(entry.patch, null, 2), '```');
     if (entry.patch.location) {
       const { x, y } = entry.patch.location;
       lines.push(`- map: https://www.openstreetmap.org/?mlat=${y}&mlon=${x}#map=19/${y}/${x}`);
@@ -425,8 +439,9 @@ export function buildBodyIndex(
     lines.push(`### ${canonical} — CONTESTED (not applied)`);
     entries.forEach((entry, index) => {
       lines.push(
-        `${index + 1}. @${entry.source.login ?? 'unknown'} (${entry.source.association ?? 'unknown'}): ${JSON.stringify(entry.patch)}`,
+        `${index + 1}. @${entry.source.login ?? 'unknown'} (${entry.source.association ?? 'unknown'}):`,
       );
+      lines.push('```json', JSON.stringify(entry.patch, null, 2), '```');
     });
     lines.push('');
   }
@@ -439,7 +454,7 @@ export function buildBodyIndex(
       '',
     );
     for (const entry of incomplete) {
-      lines.push(`- ${entry.venue}: ${JSON.stringify(entry.patch)}`);
+      lines.push(`- ${entry.venue}:`, '```json', JSON.stringify(entry.patch, null, 2), '```');
     }
     lines.push('');
   }
@@ -467,8 +482,12 @@ export function buildBodyIndex(
     );
     for (const entry of legacy) {
       lines.push(
-        `- ${entry.venue}: ${JSON.stringify(entry.patch)} — [#${entry.issueNumber}](${entry.issueUrl}) by @${entry.author ?? 'unknown'}`,
+        `- ${entry.venue}: [#${entry.issueNumber}](${entry.issueUrl}) by @${entry.author ?? 'unknown'}`,
       );
+      lines.push('```json', JSON.stringify(entry.patch, null, 2), '```');
+      if (entry.sourceUrl && entry.sourceUrl !== entry.issueUrl) {
+        lines.push(`  supplied by comment: ${entry.sourceUrl}`);
+      }
     }
     lines.push('');
   }
