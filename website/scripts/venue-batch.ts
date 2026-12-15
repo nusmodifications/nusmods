@@ -12,9 +12,9 @@
  * open:    refresh, then update the active batch PR in place (branch, body
  *   and index) — or open one when none is active (the successor's data is
  *   complete before the current PR closes, so submissions never face a
- *   missing PR). Also marks resolved proposals (already present in
- *   venues.json) with a resolution marker so they can never resurface and
- *   revert a later correction.
+ *   missing PR). Also records resolved proposals (already present in
+ *   venues.json) in the resolution ledger on the queue issue so they can
+ *   never resurface and revert a later correction.
  *
  * Invariants: contested venues are never applied automatically; nothing
  * auto-accepts — a human reviews the index and merges the batch PR. The
@@ -22,13 +22,13 @@
  * so repeated runs are idempotent and a contest appearing between runs
  * cannot leave a stale patch behind.
  *
- * Prerequisites: GITHUB_TOKEN (GitHub API) with permission to edit issue
- * comments — marking resolved proposals PATCHes other users' comments; if
- * the token cannot, markers fail with a warning and the satisfied-filter
- * still protects the data. Git credentials must be able to push (gh honors
- * GITHUB_TOKEN; git push uses your git credential helper / remote auth).
- * The venue-batch-active and venue-batch-queue labels are created
- * idempotently on `open`.
+ * Prerequisites: GITHUB_TOKEN (GitHub API) with permission to write issues —
+ * the ledger is recorded by PATCHing OUR queue issue's body and carries POST
+ * comments there (authors' comments are never edited). A ledger or carry
+ * failure aborts `open` fail-closed before anything is published; re-run to
+ * retry. Git credentials must be able to push (gh honors GITHUB_TOKEN; git
+ * push uses your git credential helper / remote auth). The venue-batch-active
+ * and venue-batch-queue labels are created idempotently on `open`.
  *
  * Usage: pnpm exec tsx scripts/venue-batch.ts refresh|open   (any cwd)
  */
@@ -315,8 +315,10 @@ async function collectLegacyProposals(): Promise<LegacyProposal[]> {
  * state — a carry already on a closed queue is not re-carried); ledgered
  * (resolved) carries do not suppress re-carrying, so a patch contested again
  * later is carried afresh instead of staying invisible.
- * Returns posted/failures counts; failures are the caller's signal to exit
- * non-zero so a failed carry is never silently tolerated.
+ * Returns posted/failures counts; failures make the caller abort BEFORE
+ * publishing (fail-closed, same rule as the ledger) so a rolled-over batch
+ * never leaves an unresolved proposal depending on a carry that silently
+ * failed. Re-running open retries.
  */
 async function carryUnresolvedPending(
   grouped: GroupedProposals,
@@ -571,6 +573,20 @@ async function open() {
   try {
     await openInner();
   } finally {
+    // A mid-run abort (fail-closed ledger/carry write, push refusal) can
+    // leave this run's refresh() output in the two data files; restore them
+    // so the next open() is not blocked by assertBatchFilesClean. Any dirt
+    // here is from this run — open() refuses to start with pre-existing
+    // changes — and HEAD is the batch branch at origin/master's tip, so this
+    // restores exactly the pre-run baseline.
+    try {
+      execFileSync('git', ['checkout', '--', VENUES_REL_PATH, OPTIMISER_REL_PATH], {
+        cwd: REPO_ROOT,
+        stdio: 'ignore',
+      });
+    } catch {
+      // Best-effort; the abort error (if any) is the real signal.
+    }
     // Best-effort: leave the maintainer back where they started.
     try {
       execFileSync('git', ['checkout', originalBranch], { cwd: REPO_ROOT, stdio: 'ignore' });
@@ -647,19 +663,37 @@ async function markResolved(
     if (parsed === null) {
       continue;
     }
-    // Fresh read of the queue body immediately before each write: a
-    // concurrent run's entry is not lost to our stale copy. Worst case a
-    // lost record resurfaces once and is re-recorded — the safe direction.
-    const queue = await gh<GhIssue>(`/issues/${ledgerIssue.number}`);
-    const ledgerBody = typeof queue.body === 'string' ? queue.body : '';
-    const nextBody = withResolvedLedgerEntry(ledgerBody, {
-      id,
-      digest: resolutionDigest(parsed.venue, parsed.patch, Object.keys(venues)),
-    });
-    await gh(`/issues/${ledgerIssue.number}`, {
-      method: 'PATCH',
-      body: JSON.stringify({ body: nextBody }),
-    });
+    // Write with verify-and-retry: GitHub offers no atomic issue-body update,
+    // so two concurrent runs can overwrite each other's entries. After each
+    // PATCH the entry is re-read and confirmed present; a lost write is
+    // re-recorded (up to 3 attempts), and a persistent loss throws — an
+    // unverified resolution is exactly the failure mode this ledger exists to
+    // prevent (a lost record superseded before the next open could resurface
+    // and stage a revert). The next open also re-records any satisfied
+    // proposal still missing from the ledger, closing the residual window.
+    const entry = { id, digest: resolutionDigest(parsed.venue, parsed.patch, Object.keys(venues)) };
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      const queue = await gh<GhIssue>(`/issues/${ledgerIssue.number}`);
+      const ledgerBody = typeof queue.body === 'string' ? queue.body : '';
+      const nextBody = withResolvedLedgerEntry(ledgerBody, entry);
+      await gh(`/issues/${ledgerIssue.number}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ body: nextBody }),
+      });
+      const verify = await gh<GhIssue>(`/issues/${ledgerIssue.number}`);
+      const verifyBody = typeof verify.body === 'string' ? verify.body : '';
+      if (
+        parseResolvedLedger(verifyBody).some((e) => e.id === entry.id && e.digest === entry.digest)
+      ) {
+        break;
+      }
+      if (attempt === 3) {
+        throw new Error(
+          `ledger write for comment ${id} could not be verified after 3 attempts — aborting before publish`,
+        );
+      }
+      console.warn(`⚠ ledger write for comment ${id} lost to a concurrent write; retrying`);
+    }
   }
 }
 
@@ -733,18 +767,19 @@ async function openInner() {
 
   const { venues: baseline, grouped, legacy, incomplete, resolvedCandidates } = await refresh();
 
-  // Record resolutions and carry pending proposals BEFORE publishing: a
-  // failed ledger write must abort the run (fail-closed) rather than leave a
-  // published batch whose resolutions were never recorded; carry failures
-  // exit non-zero so a lost carry is never silently tolerated.
+  // Record resolutions and carry pending proposals BEFORE publishing: both
+  // are persistence writes, and a failure aborts the run (fail-closed) rather
+  // than leave a published, possibly rolled-over batch whose ledger entries
+  // or queue carries were never recorded. Re-running open retries.
   await markResolved(resolvedCandidates, baseline);
   const carries = await carryUnresolvedPending(grouped, baseline, incomplete);
   if (carries.posted > 0) {
     console.log(`${carries.posted} pending proposal(s) carried to the queue issue`);
   }
   if (carries.failures > 0) {
-    console.error(`⚠ ${carries.failures} carry failure(s); re-run open to retry`);
-    process.exitCode = 1;
+    throw new Error(
+      `${carries.failures} carry failure(s) — aborting before publish; re-run open to retry`,
+    );
   }
 
   execFileSync('git', ['add', VENUES_REL_PATH, OPTIMISER_REL_PATH], {
