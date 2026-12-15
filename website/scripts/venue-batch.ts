@@ -47,6 +47,7 @@ import {
   computePatchedVenues,
   buildBodyIndex,
   unexpectedStagedFiles,
+  foreignBatchSubjects,
   batchPrPushTarget,
   isSatisfiedByBaseline,
   PROPOSAL_RESOLVED_MARKER,
@@ -267,6 +268,9 @@ async function refresh(): Promise<RefreshResult> {
   // Baseline freshness matters even for a standalone refresh: origin/master
   // may be stale between pulls.
   execFileSync('git', ['fetch', 'origin', 'master'], { cwd: REPO_ROOT, stdio: 'ignore' });
+  // Guard before writing: a standalone refresh must never clobber uncommitted
+  // maintainer work in the two data files (open() checks too, pre-checkout).
+  assertBatchFilesClean();
   const venues = loadBaselineVenues();
 
   const { relevant: proposals, resolvedCandidates } = await collectProposals(venues);
@@ -313,6 +317,18 @@ function assertBatchFilesClean() {
   }
 }
 
+/** Tip of the remote-tracking ref for a branch, or null when it has none. */
+function remoteBranchTip(branch: string): string | null {
+  try {
+    return execFileSync('git', ['rev-parse', '--verify', `refs/remotes/origin/${branch}`], {
+      cwd: REPO_ROOT,
+      encoding: 'utf-8',
+    }).trim();
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Idempotent label bootstrap: gh pr create --label fails after PR creation
  * when the label is missing, orphaning the PR unlabeled. --force creates or
@@ -352,7 +368,9 @@ function ensureLabels() {
 async function open() {
   ensureLabels();
   assertBatchFilesClean();
-  execFileSync('git', ['fetch', 'origin', 'master'], { cwd: REPO_ROOT, stdio: 'inherit' });
+  // Fetch all refs: the push-safety checks below inspect remote batch-branch
+  // tips, not just master.
+  execFileSync('git', ['fetch', 'origin'], { cwd: REPO_ROOT, stdio: 'inherit' });
 
   const originalBranch = execFileSync('git', ['rev-parse', '--abbrev-ref', 'HEAD'], {
     cwd: REPO_ROOT,
@@ -407,12 +425,22 @@ async function markResolved(
   venues: Record<string, VenueEntry>,
 ) {
   let failures = 0;
-  for (const { id } of resolvedCandidates) {
+  for (const { id, body: scannedBody } of resolvedCandidates) {
     if (typeof id !== 'number') {
       continue;
     }
     try {
       const fresh = await gh<unknown>(`/issues/comments/${id}`);
+      // Equality guard: if the author edited the comment between scan and
+      // mark, PATCH would overwrite their edit with the stale body — leave
+      // it pending; the next open re-evaluates the edited content instead.
+      if (
+        fresh !== null &&
+        typeof fresh === 'object' &&
+        (fresh as { body?: unknown }).body !== scannedBody
+      ) {
+        continue;
+      }
       const decision = resolutionDecision(
         fresh === null || typeof fresh !== 'object' ? null : (fresh as { body?: unknown }),
         venues,
@@ -447,12 +475,46 @@ async function openInner() {
   // force-pushing their names to origin would miss the PR or rewrite master.
   let branch = BATCH_BRANCH;
   if (active) {
-    const target = batchPrPushTarget(activePrHead(active.number));
+    const head = activePrHead(active.number);
+    // The diff is always generated against origin/master; a batch PR based
+    // elsewhere would merge a diff that does not match its base.
+    if (head.baseRefName !== 'master') {
+      throw new Error(
+        `active batch PR #${active.number} targets ${head.baseRefName}, not master — retarget it before refreshing`,
+      );
+    }
+    const target = batchPrPushTarget(head);
     if (!target.ok) {
       throw new Error(`active batch PR #${active.number}: ${target.reason}`);
     }
     branch = target.branch;
   }
+
+  // Push safety: the batch branch may only carry commits the script itself
+  // generated. A maintainer's manual commit there (eg. a contested selection
+  // applied by hand) must not be reset away by a refresh, so refuse instead;
+  // the lease below then protects against a concurrent push between
+  // inspection and push.
+  let expectedRemoteSha: string | null = null;
+  const remoteTip = remoteBranchTip(branch);
+  if (remoteTip !== null) {
+    const subjects = execFileSync(
+      'git',
+      ['log', `origin/master..origin/${branch}`, '--format=%s'],
+      { cwd: REPO_ROOT, encoding: 'utf-8' },
+    )
+      .trim()
+      .split('\n')
+      .filter(Boolean);
+    const foreign = foreignBatchSubjects(subjects);
+    if (foreign.length > 0) {
+      throw new Error(
+        `batch branch ${branch} carries commits the batch script did not create — resolve them manually before refreshing:\n${foreign.join('\n')}`,
+      );
+    }
+    expectedRemoteSha = remoteTip;
+  }
+
   execFileSync('git', ['checkout', '-B', branch, 'origin/master'], {
     cwd: REPO_ROOT,
     stdio: 'inherit',
@@ -504,10 +566,21 @@ async function openInner() {
     });
     console.log('No data changes — opening a review-only batch.');
   }
-  execFileSync('git', ['push', '--force', 'origin', branch], {
-    cwd: REPO_ROOT,
-    stdio: 'inherit',
-  });
+  if (expectedRemoteSha !== null) {
+    execFileSync(
+      'git',
+      ['push', `--force-with-lease=${branch}:${expectedRemoteSha}`, 'origin', branch],
+      {
+        cwd: REPO_ROOT,
+        stdio: 'inherit',
+      },
+    );
+  } else {
+    execFileSync('git', ['push', 'origin', branch], {
+      cwd: REPO_ROOT,
+      stdio: 'inherit',
+    });
+  }
 
   if (active) {
     // Always-one-active-batch-PR: refresh the open PR's body (the review
@@ -579,6 +652,10 @@ async function openInner() {
 }
 
 const mode = process.argv[2] ?? 'refresh';
+if (mode !== 'refresh' && mode !== 'open') {
+  console.error(`unknown mode "${mode}" — usage: venue-batch refresh|open`);
+  process.exit(1);
+}
 Promise.resolve(mode === 'open' ? open() : refresh()).catch((err) => {
   console.error(err.message);
   process.exit(1);

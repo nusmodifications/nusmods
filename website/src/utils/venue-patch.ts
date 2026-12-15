@@ -36,8 +36,8 @@ const SINGAPORE_BOUNDS = { minLat: 1.1, maxLat: 1.5, minLng: 103.5, maxLng: 104.
 
 const PATCH_KEYS = new Set(['roomName', 'floor', 'location']);
 
-// eslint-disable-next-line no-control-regex -- matches C0 controls + DEL; that is the point
-const CONTROL_CHARS_RE = /[\u0000-\u001f\u007f]/;
+// eslint-disable-next-line no-control-regex -- matches C0 controls, DEL, and the Unicode format characters that reorder or hide text (bidi controls/embeds, line & paragraph separators, LRM/RLM, bidi isolates); that is the point
+const CONTROL_CHARS_RE = /[\u0000-\u001f\u007f\u200e\u200f\u2028-\u202e\u2066-\u2069]/;
 
 /**
  * Returns the venue code as it appears in venues.json when known (case

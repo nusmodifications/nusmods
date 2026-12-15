@@ -485,6 +485,24 @@ export function buildBodyIndex(
 }
 
 /**
+ * Commit subjects the batch script itself creates. Anything else on a batch
+ * branch is a maintainer's manual work (eg. a contested selection applied by
+ * hand) and must never be reset away by a refresh.
+ */
+const BATCH_COMMIT_SUBJECTS = [
+  'chore(venues): batch proposal changes',
+  'chore(venues): batch review index',
+];
+
+/**
+ * Commit subjects on a batch branch that the batch script did not create.
+ * Pure so the push-safety guard is unit-testable.
+ */
+export function foreignBatchSubjects(subjects: string[]): string[] {
+  return subjects.filter((subject) => !BATCH_COMMIT_SUBJECTS.includes(subject));
+}
+
+/**
  * Staged file names that are NOT batch data files. `open` refuses to commit
  * when this is non-empty, so unrelated staged work can never ride into the
  * public batch branch. Pure so the guarantee is unit-testable.

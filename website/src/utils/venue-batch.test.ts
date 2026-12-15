@@ -5,6 +5,7 @@ import {
   batchPrPushTarget,
   buildBodyIndex,
   computePatchedVenues,
+  foreignBatchSubjects,
   groupProposals,
   hasStandaloneResolvedMarker,
   isSatisfiedByBaseline,
@@ -259,6 +260,23 @@ describe('stableKey', () => {
     expect(stableKey({ x: 1, y: 2 })).toBe(stableKey({ y: 2, x: 1 }));
     expect(stableKey({ a: { b: 1, c: 2 } })).toBe(stableKey({ a: { c: 2, b: 1 } }));
     expect(stableKey({ x: 1 })).not.toBe(stableKey({ x: 2 }));
+  });
+});
+
+describe('foreignBatchSubjects', () => {
+  it('flags commits the batch script did not create', () => {
+    expect(
+      foreignBatchSubjects([
+        'chore(venues): batch proposal changes',
+        'chore(venues): batch review index',
+      ]),
+    ).toEqual([]);
+    expect(foreignBatchSubjects(['chore(venues): hand-fix contested pick'])).toEqual([
+      'chore(venues): hand-fix contested pick',
+    ]);
+    expect(
+      foreignBatchSubjects(['chore(venues): batch proposal changes', 'wip manual edit']),
+    ).toEqual(['wip manual edit']);
   });
 });
 

@@ -184,8 +184,10 @@ export default class ImproveVenueForm extends React.PureComponent<Props, State> 
       payload.room = roomName.trim();
     }
     if (floor !== initialFloor && floor !== '') {
-      const parsed = parseInt(floor, 10);
-      if (!Number.isNaN(parsed)) {
+      // Number(), not parseInt: the numeric input accepts exponent notation
+      // ("1e1"), and parseInt would silently submit 1 instead of 10.
+      const parsed = Number(floor);
+      if (Number.isFinite(parsed) && Number.isInteger(parsed)) {
         payload.floor = parsed;
       }
     }

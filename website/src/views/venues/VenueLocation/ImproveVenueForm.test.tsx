@@ -154,6 +154,28 @@ describe('ImproveVenueForm', () => {
     });
   });
 
+  it('submits exponent-notation floors as their integer value', async () => {
+    const { container } = render(
+      <ImproveVenueForm
+        venue="COM1-B108"
+        existingLocation={{ roomName: 'Old Room', floor: 3, location: { x: 103.774, y: 1.294 } }}
+      />,
+    );
+
+    // The numeric input accepts exponent notation; parseInt would submit 1.
+    fireEvent.change(screen.getByLabelText(/what floor/i), { target: { value: '1e1' } });
+    fireEvent.submit(getForm(container));
+
+    await waitFor(() =>
+      expect(screen.getByText(/thank you for helping us improve nusmods/i)).toBeInTheDocument(),
+    );
+
+    expect(axios.post).toHaveBeenCalledWith(config.venueFeedbackApi, {
+      venue: 'COM1-B108',
+      floor: 10,
+    });
+  });
+
   it('blocks submission when a known venue has no changes yet', () => {
     const { container } = render(
       <ImproveVenueForm
