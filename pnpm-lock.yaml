@@ -864,6 +864,9 @@ importers:
       terser-webpack-plugin:
         specifier: 5.3.11
         version: 5.3.11(webpack@5.104.1)
+      tsx:
+        specifier: ^4.23.15
+        version: 4.23.15
       typescript:
         specifier: 'catalog:'
         version: 5.9.3

@@ -63,6 +63,11 @@ describe('validatePatch / validateProposal hardening', () => {
   it('rejects control characters in roomName and string floors', () => {
     expect(validateProposal({ 'COM1-B108': { roomName: 'a\u0000b' } }).ok).toBe(false);
     expect(validateProposal({ 'COM1-B108': { floor: 'b\u00001' } }).ok).toBe(false);
+    // Unicode format characters that reorder or hide text (bidi overrides,
+    // isolates, LRM/RLM) must not reach the review index either.
+    expect(validateProposal({ 'COM1-B108': { roomName: 'Lab\u202EREPO' } }).ok).toBe(false);
+    expect(validateProposal({ 'COM1-B108': { roomName: 'Lab\u20662\u2069' } }).ok).toBe(false);
+    expect(validateProposal({ 'COM1-B108': { roomName: 'Lab\u200f2' } }).ok).toBe(false);
     expect(validateProposal({ 'COM1-B108': { roomName: 'Lab 2' } }).ok).toBe(true);
   });
 

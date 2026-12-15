@@ -43,7 +43,9 @@ type Props = {
 type ProposalLink = {
   author: string | null;
   patch: Record<string, unknown>;
-  url: string;
+  // The wire contract allows null (source.url ?? null); render a plain line
+  // instead of a self-link keyed "null" when it happens.
+  url: string | null;
 };
 
 type State = {
@@ -184,8 +186,10 @@ export default class ImproveVenueForm extends React.PureComponent<Props, State> 
       payload.room = roomName.trim();
     }
     if (floor !== initialFloor && floor !== '') {
-      const parsed = parseInt(floor, 10);
-      if (!Number.isNaN(parsed)) {
+      // Number(), not parseInt: the numeric input accepts exponent notation
+      // ("1e1"), and parseInt would silently submit 1 instead of 10.
+      const parsed = Number(floor);
+      if (Number.isFinite(parsed) && Number.isInteger(parsed)) {
         payload.floor = parsed;
       }
     }
@@ -383,11 +387,17 @@ export default class ImproveVenueForm extends React.PureComponent<Props, State> 
           <div className={classnames(styles.proposals, 'col-sm-12')}>
             <p className={styles.proposalsTitle}>Existing proposals for this venue:</p>
             <ul className={styles.proposalsList}>
-              {this.state.proposals.map((proposal) => (
-                <li key={proposal.url}>
-                  <a href={proposal.url} rel="noreferrer">
-                    @{proposal.author ?? 'anonymous'}: {JSON.stringify(proposal.patch)}
-                  </a>
+              {this.state.proposals.map((proposal, index) => (
+                <li key={proposal.url ?? `proposal-${index}`}>
+                  {proposal.url ? (
+                    <a href={proposal.url} rel="noreferrer">
+                      @{proposal.author ?? 'anonymous'}: {JSON.stringify(proposal.patch)}
+                    </a>
+                  ) : (
+                    <span>
+                      @{proposal.author ?? 'anonymous'}: {JSON.stringify(proposal.patch)}
+                    </span>
+                  )}
                 </li>
               ))}
             </ul>

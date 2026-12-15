@@ -5,8 +5,12 @@ import {
   getVenueProposals,
   postVenueFeedback,
   proposalCommentBody,
-} from './venue-feedback.js';
-import { parseProposalComment } from '../utils/venue-batch.js';
+} from './venue-feedback';
+import {
+  parseProposalComment,
+  resolutionDigest,
+  withResolvedLedgerEntry,
+} from '../utils/venue-batch';
 
 const PROPOSAL_MARKER = '<!-- venue-proposal v1 -->';
 
@@ -14,13 +18,27 @@ type Call = { url: string; method: string; body?: string };
 
 function createFetchMock(
   options: {
-    activePrs?: { number: number; pull_request: unknown }[];
+    activePrs?: { number: number; pull_request: unknown; body?: unknown }[];
+    /** Open legacy `venue data` issues, in body-or-comment proposal form. */
+    legacyIssues?: {
+      number: number;
+      body?: unknown;
+      comments?: { body: unknown; html_url?: string; user?: { login?: string } }[];
+    }[];
     /** Batch PRs visible with state=all (GET scans closed/merged ones too). */
     allActivePrs?: { number: number; pull_request: unknown }[];
-    queueIssues?: { number: number }[];
+    queueIssues?: { number: number; body?: unknown }[];
+    /** Queue issues visible with state=all (GET scans closed ones too). */
+    allQueueIssues?: { number: number; body?: unknown }[];
     comments?: Record<
       number,
-      { body: string; user?: { login?: string }; author_association?: string; html_url?: string }[]
+      {
+        body: string;
+        id?: number;
+        user?: { login?: string };
+        author_association?: string;
+        html_url?: string;
+      }[]
     >;
     createdIssueNumber?: number;
   } = {},
@@ -46,11 +64,22 @@ function createFetchMock(
         return json(options.activePrs ?? []);
       }
       if (url.includes('labels=venue-batch-queue')) {
+        // GET proposal scans read ALL queue states — a closed queue must not
+        // hide pending submissions — while the POST target lookup reads
+        // state=open. A mock that ignored the state would not catch a scope
+        // regression (same rule as the batch-PR lookup above).
+        if (url.includes('state=all')) {
+          return json(options.allQueueIssues ?? options.queueIssues ?? []);
+        }
         return json(options.queueIssues ?? []);
+      }
+      if (url.includes('labels=venue%20data')) {
+        return json(options.legacyIssues ?? []);
       }
       const match = url.match(/issues\/(\d+)\/comments/);
       if (match) {
-        return json(options.comments?.[Number(match[1])] ?? []);
+        const legacy = options.legacyIssues?.find((issue) => issue.number === Number(match[1]));
+        return json(options.comments?.[Number(match[1])] ?? legacy?.comments ?? []);
       }
       return json([]);
     }
@@ -145,6 +174,47 @@ describe('postVenueFeedback', () => {
     expect(commentPost).toBeDefined();
     expect(commentPost?.body).toContain(PROPOSAL_MARKER);
     expect(res.body).toMatchObject({ queued: false });
+  });
+
+  it('routes late submissions to the queue once the batch is published', async () => {
+    const { mock, calls } = createFetchMock({
+      activePrs: [
+        { number: 55, pull_request: {}, body: '## Venue batch review index\n\nProposals...' },
+      ],
+      queueIssues: [{ number: 42 }],
+    });
+    vi.stubGlobal('fetch', mock);
+    vi.stubEnv('GITHUB_API_TOKEN', 'test-token');
+
+    const res = mockRes();
+    await postVenueFeedback({ body: validBody } as never, res as never);
+
+    expect(res.statusCode).toBe(202);
+    expect(res.body).toMatchObject({ queued: true });
+    expect((res.body as { message: string }).message).toContain('already published');
+    expect(
+      calls.find((call) => call.method === 'POST' && call.url.includes('/issues/42/comments')),
+    ).toBeDefined();
+    expect(
+      calls.find((call) => call.method === 'POST' && call.url.includes('/issues/55/comments')),
+    ).toBeUndefined();
+  });
+
+  it('records on the active PR while its batch is unbuilt', async () => {
+    const { mock, calls } = createFetchMock({
+      activePrs: [{ number: 55, pull_request: {}, body: 'venue batch under construction' }],
+    });
+    vi.stubGlobal('fetch', mock);
+    vi.stubEnv('GITHUB_API_TOKEN', 'test-token');
+
+    const res = mockRes();
+    await postVenueFeedback({ body: validBody } as never, res as never);
+
+    expect(res.statusCode).toBe(202);
+    expect(res.body).toMatchObject({ queued: false });
+    expect(
+      calls.find((call) => call.method === 'POST' && call.url.includes('/issues/55/comments')),
+    ).toBeDefined();
   });
 
   it('queues on the tracking issue when no batch PR is open', async () => {
@@ -299,8 +369,77 @@ describe('getVenueProposals', () => {
     await getVenueProposals({ query: { venue: 'E5-01' } } as never, second as never);
 
     expect(second.statusCode).toBe(200);
-    // Only the first request fanned out to GitHub's label endpoints.
+    // Only the first request fanned out to GitHub's label endpoints
+    // (batch PRs + queue issues in any state + legacy issues).
     const labelLookups = calls.filter((call) => call.url.includes('labels='));
-    expect(labelLookups).toHaveLength(2);
+    expect(labelLookups).toHaveLength(3);
+  });
+
+  it('hides ledgered proposals and shows open legacy corrections', async () => {
+    const marker = '<!-- venue-proposal v1 -->';
+    const ledgerBody = withResolvedLedgerEntry('Queue intro.', {
+      id: 90,
+      digest: resolutionDigest('COM1-B108', { floor: 3 }, []),
+    });
+    const { mock } = createFetchMock({
+      activePrs: [{ number: 55, pull_request: {} }],
+      queueIssues: [{ number: 42, body: ledgerBody }],
+      comments: {
+        55: [
+          // Ledgered (resolved): hidden.
+          {
+            body: `${marker}\n\n\`\`\`json\n${JSON.stringify({ 'COM1-B108': { floor: 3 } })}\n\`\`\`\n`,
+            user: { login: 'old' },
+            id: 90,
+          },
+        ],
+      },
+      legacyIssues: [
+        {
+          number: 700,
+          body: `**Update proposed:**\n\n\`\`\`json\n"COM1-B108": { "floor": 4 }\n\`\`\`\n`,
+        },
+      ],
+    });
+    vi.stubGlobal('fetch', mock);
+    vi.stubEnv('GITHUB_API_TOKEN', 'test-token');
+
+    const res = mockRes();
+    await getVenueProposals({ query: { venue: 'COM1-B108' } } as never, res as never);
+
+    expect(res.statusCode).toBe(200);
+    const proposals = (res.body as { proposals: { association: string | null; patch: object }[] })
+      .proposals;
+    // Ledgered comment hidden; legacy correction visible.
+    expect(proposals).toHaveLength(1);
+    expect(proposals[0].association).toBe('legacy-issue');
+    expect(proposals[0].patch).toEqual({ floor: 4 });
+  });
+
+  it('shows pending proposals from CLOSED queue issues (any-state scan)', async () => {
+    // Invariant 5: closing a queue must not hide pending submissions. The
+    // open-queue list is EMPTY here; only a state=all scan can find the
+    // proposal on the closed queue.
+    const proposalBody = `${PROPOSAL_MARKER}\n\n\`\`\`json\n${JSON.stringify({
+      'COM1-B108': { floor: 3 },
+    })}\n\`\`\`\n`;
+    const { mock } = createFetchMock({
+      activePrs: [{ number: 55, pull_request: {} }],
+      queueIssues: [],
+      allQueueIssues: [{ number: 41, body: 'Closed queue.' }],
+      comments: {
+        41: [{ body: proposalBody, user: { login: 'bob' }, id: 410 }],
+      },
+    });
+    vi.stubGlobal('fetch', mock);
+    vi.stubEnv('GITHUB_API_TOKEN', 'test-token');
+
+    const res = mockRes();
+    await getVenueProposals({ query: { venue: 'COM1-B108' } } as never, res as never);
+
+    expect(res.statusCode).toBe(200);
+    const proposals = (res.body as { proposals: { author: string | null }[] }).proposals;
+    expect(proposals).toHaveLength(1);
+    expect(proposals[0].author).toBe('bob');
   });
 });
