@@ -198,9 +198,9 @@ type LedgerSpan = { marker: number; open: number; close: number };
 
 /**
  * Every marker+fence span in the body. Duplicate or malformed blocks can
- * exist (hand edits, interrupted writes): parsing MERGES all of them so no
- * history is discarded, and writing consolidates them into one canonical
- * block.
+ * exist (hand edits, interrupted writes): parsing MERGES all parseable ones
+ * so no history is discarded, and writing consolidates them surgically —
+ * see withResolvedLedgerEntry.
  */
 function findLedgerSpans(lines: string[]): LedgerSpan[] {
   const spans: LedgerSpan[] = [];
@@ -221,11 +221,17 @@ function findLedgerSpans(lines: string[]): LedgerSpan[] {
   return spans;
 }
 
-function ledgerEntriesOf(lines: string[], span: LedgerSpan): ResolvedLedgerEntry[] {
-  if (span.open === -1 || span.close === -1) return [];
+/**
+ * Entries of a span, or null when the span is NOT a parseable ledger block
+ * (no bounded fence, or content that is not a JSON array). A stray marker
+ * followed by an unrelated code block lands here: it must never be treated
+ * as ledger data.
+ */
+function ledgerEntriesOf(lines: string[], span: LedgerSpan): ResolvedLedgerEntry[] | null {
+  if (span.open === -1 || span.close === -1) return null;
   try {
     const parsed = JSON.parse(lines.slice(span.open + 1, span.close).join('\n')) as unknown;
-    if (!Array.isArray(parsed)) return [];
+    if (!Array.isArray(parsed)) return null;
     return parsed.filter(
       (entry): entry is ResolvedLedgerEntry =>
         entry !== null &&
@@ -234,7 +240,7 @@ function ledgerEntriesOf(lines: string[], span: LedgerSpan): ResolvedLedgerEntry
         typeof (entry as ResolvedLedgerEntry).digest === 'string',
     );
   } catch {
-    return [];
+    return null;
   }
 }
 
@@ -243,7 +249,9 @@ export function parseResolvedLedger(queueBody: unknown): ResolvedLedgerEntry[] {
   const lines = queueBody.split('\n');
   const merged: ResolvedLedgerEntry[] = [];
   for (const span of findLedgerSpans(lines)) {
-    for (const entry of ledgerEntriesOf(lines, span)) {
+    const entries = ledgerEntriesOf(lines, span);
+    if (entries === null) continue;
+    for (const entry of entries) {
       if (!merged.some((e) => e.id === entry.id && e.digest === entry.digest)) {
         merged.push(entry);
       }
@@ -253,30 +261,59 @@ export function parseResolvedLedger(queueBody: unknown): ResolvedLedgerEntry[] {
 }
 
 /**
- * Adds an entry to the ledger of a queue-issue body, consolidating any
- * duplicate marker blocks into one canonical block. The block is line-
- * anchored (marker line, then its fenced JSON), so proposal text elsewhere
- * in the body — even containing marker strings or stray fences — can never
- * corrupt it. Digests are hex, so the block content can never itself contain
- * fences.
+ * Adds an entry to the ledger of a queue-issue body, consolidating duplicate
+ * PARSEABLE ledger blocks into one canonical one. The replacement is
+ * surgical: only the marker+fence spans that actually parse as ledger JSON
+ * are touched (the first is replaced with the consolidated block, later ones
+ * dropped — their entries live on in it). A marker whose content is not
+ * parseable ledger JSON is not a ledger block — it may front an unrelated
+ * code block — so only the bare marker line is dropped and everything else
+ * (maintainer notes between blocks, fenced content, a corrupted ledger's
+ * unreadable remnants) is preserved byte-for-byte. Digests are hex, so the
+ * consolidated block can never itself contain fences.
  */
 export function withResolvedLedgerEntry(queueBody: string, entry: ResolvedLedgerEntry): string {
-  const ledger = parseResolvedLedger(queueBody);
-  const next = [...ledger.filter((e) => !(e.id === entry.id && e.digest === entry.digest)), entry];
-  const block = ledgerBlockLines(next);
   const lines = queueBody.split('\n');
   const spans = findLedgerSpans(lines);
-  if (spans.length === 0) {
-    return `${queueBody.trimEnd()}\n\n${block.join('\n')}\n`;
+  const statuses = spans.map((span) => ledgerEntriesOf(lines, span));
+
+  const merged: ResolvedLedgerEntry[] = [];
+  for (const entries of statuses) {
+    if (entries === null) continue;
+    for (const e of entries) {
+      if (!merged.some((m) => m.id === e.id && m.digest === e.digest)) {
+        merged.push(e);
+      }
+    }
   }
-  const first = spans[0];
-  const last = spans[spans.length - 1];
-  const head = lines.slice(0, first.marker).join('\n').trimEnd();
-  const tail = lines
-    .slice(last.close === -1 ? last.marker + 1 : last.close + 1)
-    .join('\n')
-    .trimStart();
-  return `${head}\n\n${block.join('\n')}\n${tail ? `\n${tail}` : ''}`;
+  const next = [...merged.filter((e) => !(e.id === entry.id && e.digest === entry.digest)), entry];
+  const block = ledgerBlockLines(next);
+
+  const drop = new Set<number>();
+  const emitBefore = new Map<number, string[]>();
+  let inserted = false;
+  for (let i = 0; i < spans.length; i++) {
+    const span = spans[i];
+    // Parseable span: marker..close. Unparseable: the marker line only.
+    const end = statuses[i] === null ? span.marker : span.close;
+    for (let j = span.marker; j <= end; j++) drop.add(j);
+    if (statuses[i] !== null && !inserted) {
+      emitBefore.set(span.marker, block);
+      inserted = true;
+    }
+  }
+  const out: string[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const before = emitBefore.get(i);
+    if (before) out.push(...before);
+    if (drop.has(i)) continue;
+    out.push(lines[i]);
+  }
+  if (!inserted) {
+    // No parseable ledger block exists: append the canonical one.
+    return `${out.join('\n').trimEnd()}\n\n${block.join('\n')}\n`;
+  }
+  return out.join('\n');
 }
 
 /**

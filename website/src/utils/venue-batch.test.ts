@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   PROPOSAL_MARKER,
+  RESOLVED_LEDGER_MARKER,
   batchPrPushTarget,
   buildBodyIndex,
   computePatchedVenues,
@@ -472,6 +473,65 @@ describe('resolution ledger', () => {
     // corrupt parsing or replacement (line-anchored block, hex digests).
     const noisy = `intro with <!-- venue-batch-resolved-ledger --> mention and a stray \`\`\`\n${withResolvedLedgerEntry('plain intro\n', entryA).split('plain intro\n')[1]}`;
     expect(parseResolvedLedger(noisy)).toEqual([entryA]);
+  });
+
+  it('consolidates duplicate blocks without deleting intervening content', () => {
+    const e1 = { id: 1, digest: 'a'.repeat(64) };
+    const e2 = { id: 2, digest: 'b'.repeat(64) };
+    const block = (entries: { id: number; digest: string }[]) => [
+      RESOLVED_LEDGER_MARKER,
+      '```json',
+      JSON.stringify(entries, null, 2),
+      '```',
+    ];
+    const body = [
+      'Maintainer intro.',
+      '',
+      ...block([e1]),
+      '',
+      'Note between blocks.',
+      '',
+      ...block([e2]),
+      '',
+      'Footer.',
+    ].join('\n');
+    const result = withResolvedLedgerEntry(body, { id: 3, digest: 'c'.repeat(64) });
+    // All three entries consolidated into one parseable ledger...
+    expect(parseResolvedLedger(result)).toEqual([e1, e2, { id: 3, digest: 'c'.repeat(64) }]);
+    // ...and the maintainer content around/between the blocks survives.
+    expect(result).toContain('Maintainer intro.');
+    expect(result).toContain('Note between blocks.');
+    expect(result).toContain('Footer.');
+    // Exactly one canonical block remains.
+    expect(result.split(RESOLVED_LEDGER_MARKER).length - 1).toBe(1);
+  });
+
+  it('drops a stray marker line but preserves an unrelated fenced block', () => {
+    // A marker followed by a NON-ledger code block (hand edit, quoted text):
+    // the fence is not parseable ledger JSON, so only the bare marker line
+    // is dropped — the unrelated block must survive consolidation.
+    const body = [RESOLVED_LEDGER_MARKER, '```js', 'const x = 1;', '```', 'tail'].join('\n');
+    const result = withResolvedLedgerEntry(body, { id: 9, digest: 'd'.repeat(64) });
+    expect(result).toContain('const x = 1;');
+    expect(result).toContain('tail');
+    expect(result.split(RESOLVED_LEDGER_MARKER).length - 1).toBe(1); // appended canonical block only
+    expect(parseResolvedLedger(result)).toEqual([{ id: 9, digest: 'd'.repeat(64) }]);
+  });
+
+  it('keeps a corrupted ledger block instead of deleting its content', () => {
+    // Truncated JSON (interrupted write) is not a parseable ledger: the
+    // marker line goes, the unreadable remnant is PRESERVED rather than
+    // silently deleted, and the new entry lands in an appended block. Lost
+    // entries self-heal: the next open re-records satisfied proposals.
+    const corrupted = [
+      RESOLVED_LEDGER_MARKER,
+      '```json',
+      '[{ "id": 1, "digest": "truncated...',
+      '```',
+    ].join('\n');
+    const result = withResolvedLedgerEntry(corrupted, { id: 2, digest: 'e'.repeat(64) });
+    expect(result).toContain('truncated');
+    expect(parseResolvedLedger(result)).toEqual([{ id: 2, digest: 'e'.repeat(64) }]);
   });
 
   it('ignores bodies without a ledger', () => {

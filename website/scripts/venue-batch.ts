@@ -575,15 +575,22 @@ async function open() {
   } finally {
     // A mid-run abort (fail-closed ledger/carry write, push refusal) can
     // leave this run's refresh() output in the two data files; restore them
-    // so the next open() is not blocked by assertBatchFilesClean. Any dirt
-    // here is from this run — open() refuses to start with pre-existing
-    // changes — and HEAD is the batch branch at origin/master's tip, so this
-    // restores exactly the pre-run baseline.
+    // so the next open() is not blocked by assertBatchFilesClean. --staged
+    // matters: a post-`git add` abort (unexpected-staged-files guard, commit
+    // failure) leaves the generated data STAGED, and a plain checkout
+    // restores the worktree FROM the index — still dirty. Any dirt here is
+    // from this run — open() refuses to start with pre-existing changes —
+    // and HEAD is the batch branch at origin/master's tip, so this restores
+    // exactly the pre-run baseline.
     try {
-      execFileSync('git', ['checkout', '--', VENUES_REL_PATH, OPTIMISER_REL_PATH], {
-        cwd: REPO_ROOT,
-        stdio: 'ignore',
-      });
+      execFileSync(
+        'git',
+        ['restore', '--staged', '--worktree', '--', VENUES_REL_PATH, OPTIMISER_REL_PATH],
+        {
+          cwd: REPO_ROOT,
+          stdio: 'ignore',
+        },
+      );
     } catch {
       // Best-effort; the abort error (if any) is the real signal.
     }
@@ -647,6 +654,7 @@ async function markResolved(
         body: 'Proposals posted here are picked up by the next venue batch PR.',
       }),
     }));
+  const recorded: { id: number; digest: string }[] = [];
   for (const { id, body: scannedBody } of resolvedCandidates) {
     if (typeof id !== 'number') {
       continue;
@@ -669,8 +677,7 @@ async function markResolved(
     // re-recorded (up to 3 attempts), and a persistent loss throws — an
     // unverified resolution is exactly the failure mode this ledger exists to
     // prevent (a lost record superseded before the next open could resurface
-    // and stage a revert). The next open also re-records any satisfied
-    // proposal still missing from the ledger, closing the residual window.
+    // and stage a revert).
     const entry = { id, digest: resolutionDigest(parsed.venue, parsed.patch, Object.keys(venues)) };
     for (let attempt = 1; attempt <= 3; attempt++) {
       const queue = await gh<GhIssue>(`/issues/${ledgerIssue.number}`);
@@ -685,6 +692,7 @@ async function markResolved(
       if (
         parseResolvedLedger(verifyBody).some((e) => e.id === entry.id && e.digest === entry.digest)
       ) {
+        recorded.push(entry);
         break;
       }
       if (attempt === 3) {
@@ -693,6 +701,40 @@ async function markResolved(
         );
       }
       console.warn(`⚠ ledger write for comment ${id} lost to a concurrent write; retrying`);
+    }
+  }
+  // Final audit: a stale concurrent writer can overwrite an ALREADY-verified
+  // entry after its per-entry verification passed (the GitHub API has no
+  // conditional issue-body write). Re-read once at the end and re-record any
+  // recorded entry that went missing, so concurrent runs converge on a
+  // complete ledger instead of both reporting success over a lost one.
+  // Accepted residual: a concurrent write landing after this audit AND a
+  // superseding correction merged before the next open — the human-merge gate
+  // is the backstop, and the next open re-records any satisfied proposal
+  // still missing from the ledger.
+  for (let attempt = 1; attempt <= 3 && recorded.length > 0; attempt++) {
+    const queue = await gh<GhIssue>(`/issues/${ledgerIssue.number}`);
+    const ledgerBody = typeof queue.body === 'string' ? queue.body : '';
+    const present = parseResolvedLedger(ledgerBody);
+    const missing = recorded.filter(
+      (e) => !present.some((p) => p.id === e.id && p.digest === e.digest),
+    );
+    if (missing.length === 0) {
+      break;
+    }
+    if (attempt === 3) {
+      throw new Error(
+        `ledger audit found ${missing.length} lost resolution(s) after 3 attempts — aborting before publish`,
+      );
+    }
+    console.warn(`⚠ ${missing.length} ledger entr(ies) lost after verification; re-recording`);
+    for (const missingEntry of missing) {
+      const freshQueue = await gh<GhIssue>(`/issues/${ledgerIssue.number}`);
+      const freshBody = typeof freshQueue.body === 'string' ? freshQueue.body : '';
+      await gh(`/issues/${ledgerIssue.number}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ body: withResolvedLedgerEntry(freshBody, missingEntry) }),
+      });
     }
   }
 }
@@ -726,6 +768,14 @@ async function openInner() {
   // inspection and push.
   let expectedRemoteSha: string | null = null;
   const remoteTip = remoteBranchTip(branch);
+  // The guard below compares against origin/master; if that ref is missing
+  // (fresh clone, interrupted fetch) the comparison is meaningless. Fail
+  // closed HERE rather than let commitSubjects' unknown-revision
+  // classification mistake a broken baseline for a missing branch ref.
+  execFileSync('git', ['rev-parse', '--verify', 'origin/master'], {
+    cwd: REPO_ROOT,
+    stdio: 'ignore',
+  });
   const commitSubjects = (ref: string): string[] => {
     // Fail closed: only a genuinely missing ref yields []. A git error while
     // reading an EXISTING ref (corruption, permissions) throws instead of
