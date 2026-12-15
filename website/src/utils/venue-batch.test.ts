@@ -534,6 +534,29 @@ describe('resolution ledger', () => {
     expect(parseResolvedLedger(result)).toEqual([{ id: 2, digest: 'e'.repeat(64) }]);
   });
 
+  it('does not consolidate a stray marker over unrelated prose and a JSON array', () => {
+    // Security final-round repro: marker, prose, then a NON-adjacent fence
+    // holding a non-ledger JSON array. The fence is only searched adjacent
+    // to the marker, so the paragraph and the array are never consumed.
+    const body = [RESOLVED_LEDGER_MARKER, 'Keep this paragraph', '```json', '[1,2]', '```'].join(
+      '\n',
+    );
+    const result = withResolvedLedgerEntry(body, { id: 5, digest: 'f'.repeat(64) });
+    expect(result).toContain('Keep this paragraph');
+    expect(result).toContain('[1,2]');
+    expect(parseResolvedLedger(result)).toEqual([{ id: 5, digest: 'f'.repeat(64) }]);
+  });
+
+  it('refuses to consolidate an adjacent array that is not a valid ledger', () => {
+    // Adjacent fence, but not EVERY element is a valid entry ([1,2]): the
+    // writer only emits filtered entries, so this array is foreign content.
+    // Only the bare marker line is dropped; the array survives.
+    const body = [RESOLVED_LEDGER_MARKER, '```json', '[1,2]', '```'].join('\n');
+    const result = withResolvedLedgerEntry(body, { id: 6, digest: 'a'.repeat(64) });
+    expect(result).toContain('[1,2]');
+    expect(parseResolvedLedger(result)).toEqual([{ id: 6, digest: 'a'.repeat(64) }]);
+  });
+
   it('ignores bodies without a ledger', () => {
     expect(parseResolvedLedger('plain queue body')).toEqual([]);
     expect(parseResolvedLedger(undefined)).toEqual([]);
