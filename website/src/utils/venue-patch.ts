@@ -36,8 +36,34 @@ const SINGAPORE_BOUNDS = { minLat: 1.1, maxLat: 1.5, minLng: 103.5, maxLng: 104.
 
 const PATCH_KEYS = new Set(['roomName', 'floor', 'location']);
 
-// eslint-disable-next-line no-control-regex -- matches C0 controls, DEL, and the Unicode format characters that reorder or hide text (bidi controls/embeds, line & paragraph separators, LRM/RLM, bidi isolates); that is the point
-const CONTROL_CHARS_RE = /[\u0000-\u001f\u007f\u200e\u200f\u2028-\u202e\u2066-\u2069]/;
+/**
+ * True when `value` carries C0 controls (U+0000–U+001F), DEL (U+007F), or
+ * the Unicode format characters that reorder or hide text: bidi controls
+ * and embeds (U+200E, U+200F), line & paragraph separators (U+2028–U+202E),
+ * and bidi isolates (U+2066–U+2069). Matching them is the point — proposal
+ * text must not smuggle invisible or reordering characters into venue data.
+ * An explicit code-point scan rather than a regex literal, so the
+ * intentional control-character matching needs no lint suppression.
+ */
+function hasControlOrBidiChars(value: string): boolean {
+  for (const char of value) {
+    const code = char.codePointAt(0);
+    if (code === undefined) {
+      continue;
+    }
+    if (
+      code <= 0x1f ||
+      code === 0x7f ||
+      code === 0x200e ||
+      code === 0x200f ||
+      (code >= 0x2028 && code <= 0x202e) ||
+      (code >= 0x2066 && code <= 0x2069)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
 
 /**
  * Returns the venue code as it appears in venues.json when known (case
@@ -82,7 +108,7 @@ export function floorError(value: unknown, allowNull: boolean): string | null {
     typeof value === 'string' &&
     value.trim() !== '' &&
     value.length <= 20 &&
-    !CONTROL_CHARS_RE.test(value)
+    !hasControlOrBidiChars(value)
   ) {
     return null;
   }
@@ -124,7 +150,7 @@ export function validatePatch(patch: unknown): string | null {
       if (typeof room !== 'string' || room.trim() === '' || room.length > 120) {
         return 'roomName must be a 1-120 character string';
       }
-      if (CONTROL_CHARS_RE.test(room)) {
+      if (hasControlOrBidiChars(room)) {
         return 'roomName must not contain control characters';
       }
     } else if (key === 'floor') {
