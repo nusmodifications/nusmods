@@ -7,15 +7,17 @@ import {
   computePatchedVenues,
   foreignBatchSubjects,
   groupProposals,
-  hasStandaloneResolvedMarker,
+  isResolutionLedgered,
   isSatisfiedByBaseline,
   parseLegacyIssueProposal,
   parsePrHeadInfo,
   parseProposalComment,
+  parseResolvedLedger,
   resolutionDecision,
   routeCaseAmbiguous,
   stableKey,
   unexpectedStagedFiles,
+  withResolvedLedgerEntry,
 } from './venue-batch';
 
 const proposalComment = (venue: string, patch: object, login = 'reporter') => ({
@@ -37,17 +39,10 @@ describe('parseProposalComment', () => {
     });
   });
 
-  it('skips resolved proposals so merged corrections never resurface', () => {
-    const resolved = {
-      ...proposalComment('COM1-B108', { floor: 3 }, 'alice'),
-      body: `${proposalComment('COM1-B108', { floor: 3 }, 'alice').body}\n<!-- venue-proposal-resolved -->`,
-    };
-    expect(parseProposalComment(resolved)).toBeNull();
-  });
-
-  it('does not treat a marker embedded in a room name as resolution', () => {
-    // The marker only counts as resolution metadata on a standalone line
-    // outside the fenced JSON; inside the block it is just text.
+  it('parses proposals whose body mentions resolution-marker text', () => {
+    // Resolution is ledger-based (parseResolvedLedger + isResolutionLedgered
+    // at the callers), not marker-based: marker-like text inside a proposal
+    // body is just text and must never swallow the proposal.
     const tricky = proposalComment(
       'COM1-B108',
       { roomName: 'Lab <!-- venue-proposal-resolved -->' },
@@ -402,32 +397,39 @@ describe('parsePrHeadInfo', () => {
   });
 });
 
-describe('hasStandaloneResolvedMarker', () => {
-  const marker = '<!-- venue-proposal-resolved -->';
+describe('resolution ledger', () => {
+  const entry = { id: 42, digest: '{"floor":3}' };
 
-  it('recognises only standalone lines outside fenced blocks', () => {
-    expect(hasStandaloneResolvedMarker(`proposal body\n${marker}\n`)).toBe(true);
-    // Inside the fenced JSON: just text, never resolution metadata.
-    expect(hasStandaloneResolvedMarker(`\`\`\`json\n{"a": "${marker}"}\n\`\`\``)).toBe(false);
-    // Embedded mid-line: not standalone.
-    expect(hasStandaloneResolvedMarker(`text ${marker} more`)).toBe(false);
-    expect(hasStandaloneResolvedMarker('no marker here')).toBe(false);
+  it('round-trips entries through the queue-issue body', () => {
+    const body = 'Queue intro text.\n';
+    const withEntry = withResolvedLedgerEntry(body, entry);
+    expect(parseResolvedLedger(withEntry)).toEqual([entry]);
+    const withTwo = withResolvedLedgerEntry(withEntry, { id: 7, digest: '{"floor":2}' });
+    expect(parseResolvedLedger(withTwo)).toEqual([entry, { id: 7, digest: '{"floor":2}' }]);
   });
 
-  it('recognises a stamp shadowed by a stray unclosed fence when it is the last line', () => {
-    // Hand-authored bodies can contain an odd ``` after the JSON; open's
-    // stamp is appended as "\n\n" + marker (blank separator included), so
-    // the final line after a blank counts regardless of fence state —
-    // otherwise every open would re-stamp forever.
-    const shadowed = `\`\`\`json\n{"COM1-B108": {"floor": 2}}\n\`\`\`\n\`\`\`\nappended note\n\n${marker}`;
-    expect(hasStandaloneResolvedMarker(shadowed)).toBe(true);
-    // A quoted EXAMPLE of the marker (text, opening fence, bare marker,
-    // no blank separator) is not a stamp: the proposal must survive.
-    const quotedExample = `\`\`\`json\n{"COM1-B108": {"floor": 2}}\n\`\`\`\nExample of the resolution marker:\n\`\`\`text\n${marker}`;
-    expect(hasStandaloneResolvedMarker(quotedExample)).toBe(false);
-    // A field value mentioning the marker is never the final line of an
-    // intake-produced body (JSON.stringify keeps it inside the fence).
-    expect(hasStandaloneResolvedMarker(`\`\`\`json\n{"a": "Lab ${marker}"}\n\`\`\``)).toBe(false);
+  it('replaces an entry for the same comment id instead of duplicating', () => {
+    const withEntry = withResolvedLedgerEntry('intro\n', entry);
+    const updated = withResolvedLedgerEntry(withEntry, { id: 42, digest: '{"floor":4}' });
+    expect(parseResolvedLedger(updated)).toEqual([{ id: 42, digest: '{"floor":4}' }]);
+  });
+
+  it('is content-bound: an edited comment stops matching', () => {
+    const ledger = parseResolvedLedger(withResolvedLedgerEntry('intro\n', entry));
+    expect(
+      isResolutionLedgered(ledger, { id: 42 }, { venue: 'COM1-B108', patch: { floor: 3 } }),
+    ).toBe(true);
+    expect(
+      isResolutionLedgered(ledger, { id: 42 }, { venue: 'COM1-B108', patch: { floor: 9 } }),
+    ).toBe(false);
+    expect(
+      isResolutionLedgered(ledger, { id: 43 }, { venue: 'COM1-B108', patch: { floor: 3 } }),
+    ).toBe(false);
+  });
+
+  it('ignores bodies without a ledger', () => {
+    expect(parseResolvedLedger('plain queue body')).toEqual([]);
+    expect(parseResolvedLedger(undefined)).toEqual([]);
   });
 });
 
@@ -447,10 +449,7 @@ describe('resolutionDecision', () => {
     expect(resolutionDecision(proposal({ floor: 5 }), venues)).toEqual({ action: 'skip' });
   });
 
-  it('skips already-marked and non-proposal comments', () => {
-    expect(
-      resolutionDecision(proposal({ floor: 2 }, '\n<!-- venue-proposal-resolved -->'), venues),
-    ).toEqual({ action: 'skip' });
+  it('skips non-proposal comments', () => {
     expect(resolutionDecision({ body: 'just chat' }, venues)).toEqual({ action: 'skip' });
     expect(resolutionDecision(null, venues)).toEqual({ action: 'skip' });
     expect(resolutionDecision({ body: 42 }, venues)).toEqual({ action: 'skip' });

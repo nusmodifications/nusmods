@@ -22,12 +22,6 @@ import type { VenueEntry, VenuePatch } from './venue-patch';
 // Proposal comments carry a machine-readable marker so the batch script can
 // tell proposals apart from ordinary conversation and queue noise.
 export const PROPOSAL_MARKER = '<!-- venue-proposal v1 -->';
-// Appended by the batch script once a proposal is resolved (already present
-// in venues.json): resolved comments are skipped everywhere — refresh,
-// carry-forward and the form's existing-proposal list — so a correction that
-// was merged (even by hand, then superseded by a later one) can never
-// resurface and revert it.
-export const PROPOSAL_RESOLVED_MARKER = '<!-- venue-proposal-resolved -->';
 
 export type ProposalSource = {
   id?: number;
@@ -130,43 +124,69 @@ export function getCodeBlock(text: unknown): string | undefined {
   return blocks[0];
 }
 
-/**
- * True when the body carries the resolution marker: either as a STANDALONE
- * line outside any fenced code block, or as the final line of `open`'s
- * stamp shape — the last non-empty line, preceded by the blank separator
- * that `open` always writes ("\n\n" + marker). The final-line rule covers
- * hand-authored bodies whose stray unclosed fence would otherwise shadow
- * the outside-a-fence check and make the stamp invisible (infinite
- * re-stamping); requiring the blank separator keeps a quoted EXAMPLE of
- * the marker (text, opening fence, bare marker) from being mistaken for
- * one. Checking `includes` on the whole body would be worst of all: a room
- * name containing the marker (validation allows arbitrary printable text)
- * would masquerade as resolution and silently swallow the proposal.
- */
-export function hasStandaloneResolvedMarker(body: string): boolean {
-  const lines = body.split('\n');
-  let inCodeBlock = false;
-  for (const rawLine of lines) {
-    if (rawLine.indexOf('```') === 0) {
-      inCodeBlock = !inCodeBlock;
-      continue;
-    }
-    if (!inCodeBlock && rawLine.trim() === PROPOSAL_RESOLVED_MARKER) {
-      return true;
-    }
-  }
+export const RESOLVED_LEDGER_MARKER = '<!-- venue-batch-resolved-ledger -->';
 
-  let lastIndex = -1;
-  for (let i = lines.length - 1; i >= 0; i--) {
-    if (lines[i].trim() !== '') {
-      lastIndex = i;
-      break;
-    }
+export type ResolvedLedgerEntry = { id: number; digest: string };
+
+/**
+ * Resolution ledger: records which proposal comments were already reflected
+ * in venues.json, as comment id + a digest of the validated patch. Stored on
+ * OUR queue issue body, never on the author's comment — editing authors'
+ * comments is inherently clobber-prone (a read-modify-write race can
+ * overwrite an edit made between our read and write), so resolution is
+ * recorded separately and readers filter ledgered comments out.
+ * The digest makes resolution content-bound: if the author later edits the
+ * comment into different content, it stops matching and resurfaces as a
+ * pending proposal; identical content stays resolved forever and can never
+ * resurface to revert a later correction.
+ */
+export function parseResolvedLedger(queueBody: unknown): ResolvedLedgerEntry[] {
+  if (typeof queueBody !== 'string' || !queueBody.includes(RESOLVED_LEDGER_MARKER)) {
+    return [];
   }
-  if (lastIndex <= 0) {
-    return false;
+  const code = getCodeBlock(queueBody.split(RESOLVED_LEDGER_MARKER).slice(1).join(''));
+  if (!code) return [];
+  try {
+    const parsed = JSON.parse(code) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (entry): entry is ResolvedLedgerEntry =>
+        entry !== null &&
+        typeof entry === 'object' &&
+        typeof (entry as ResolvedLedgerEntry).id === 'number' &&
+        typeof (entry as ResolvedLedgerEntry).digest === 'string',
+    );
+  } catch {
+    return [];
   }
-  return lines[lastIndex].trim() === PROPOSAL_RESOLVED_MARKER && lines[lastIndex - 1].trim() === '';
+}
+
+/** Appends an entry to the ledger fenced block in a queue-issue body. */
+export function withResolvedLedgerEntry(queueBody: string, entry: ResolvedLedgerEntry): string {
+  const ledger = parseResolvedLedger(queueBody);
+  const next = [...ledger.filter((e) => e.id !== entry.id), entry];
+  const block = [RESOLVED_LEDGER_MARKER, '```json', JSON.stringify(next, null, 2), '```'].join(
+    '\n',
+  );
+  const existing = queueBody.indexOf(RESOLVED_LEDGER_MARKER);
+  if (existing === -1) {
+    return `${queueBody.trimEnd()}\n\n${block}\n`;
+  }
+  const head = queueBody.slice(0, existing);
+  const tailIndex = queueBody.indexOf('```', queueBody.indexOf('```', existing) + 3);
+  const tail = tailIndex === -1 ? '' : queueBody.slice(tailIndex + 3);
+  return `${head.trimEnd()}\n\n${block}\n${tail.trimStart()}\n`;
+}
+
+/** True when a parsed comment is already recorded as resolved. */
+export function isResolutionLedgered(
+  ledger: ResolvedLedgerEntry[],
+  comment: { id?: unknown },
+  parsed: { venue: string; patch: VenuePatch },
+): boolean {
+  if (typeof comment.id !== 'number') return false;
+  const digest = stableKey(parsed.patch);
+  return ledger.some((entry) => entry.id === comment.id && entry.digest === digest);
 }
 
 type RawComment = {
@@ -192,9 +212,8 @@ export function parseProposalComment(comment: unknown): ParsedProposal | null {
   if (typeof body !== 'string' || !body.includes(PROPOSAL_MARKER)) {
     return null;
   }
-  if (hasStandaloneResolvedMarker(body)) {
-    return null;
-  }
+  // Resolution is ledger-based (see parseResolvedLedger): callers filter
+  // ledgered comments out, so this parser stays pure.
   const codeBlock = getCodeBlock(body);
   if (!codeBlock) return null;
 
@@ -507,6 +526,11 @@ export function buildBodyIndex(
  * Commit subjects the batch script itself creates. Anything else on a batch
  * branch is a maintainer's manual work (eg. a contested selection applied by
  * hand) and must never be reset away by a refresh.
+ * Accepted residual: a maintainer who AMENDS a generated commit keeps its
+ * subject and would pass this allowlist; detecting that would require
+ * comparing against the generated tree, which has no stable shape. Amending a
+ * generated commit is self-inflicted, and the lease plus this guard cover the
+ * realistic cases.
  */
 const BATCH_COMMIT_SUBJECTS = [
   'chore(venues): batch proposal changes',
@@ -625,13 +649,13 @@ export function isSatisfiedByBaseline(
 }
 
 /**
- * Decides what `open` does with a re-fetched comment when marking resolved
- * proposals: stamp only when the CURRENT body is still a valid proposal AND
+ * Decides whether a re-fetched proposal comment should be recorded as
+ * resolved: stamp only when the CURRENT body is still a valid proposal AND
  * still fully satisfied by the baseline. An author's edit between scan and
- * mark (the comment no longer parses, lost its marker, or now proposes
- * something else) yields "skip" — the proposal stays pending. Pure, so the
- * orchestration's safety rules are unit-testable; the caller does the GET
- * and PATCH around it.
+ * mark (the comment no longer parses or now proposes something else) yields
+ * "skip" — the proposal stays pending. Pure, so the decision is unit-testable;
+ * the caller does the GET around it and records the resolution in the ledger
+ * (see withResolvedLedgerEntry) rather than editing the author's comment.
  * @param freshComment the comment as just fetched
  */
 export function resolutionDecision(
@@ -639,7 +663,7 @@ export function resolutionDecision(
   venues: Record<string, VenueEntry>,
 ): ResolutionDecision {
   const body = freshComment?.body;
-  if (typeof body !== 'string' || hasStandaloneResolvedMarker(body)) {
+  if (typeof body !== 'string') {
     return { action: 'skip' };
   }
   const parsed = parseProposalComment(freshComment);

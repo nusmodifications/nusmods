@@ -50,10 +50,11 @@ import {
   foreignBatchSubjects,
   batchPrPushTarget,
   isSatisfiedByBaseline,
-  getCodeBlock,
   stableKey,
+  parseResolvedLedger,
+  withResolvedLedgerEntry,
+  isResolutionLedgered,
   PROPOSAL_MARKER,
-  PROPOSAL_RESOLVED_MARKER,
 } from '../src/utils/venue-batch';
 import type {
   GroupedProposals,
@@ -62,7 +63,7 @@ import type {
   ParsedProposal,
   PrHeadInfo,
 } from '../src/utils/venue-batch';
-import { canonicalVenueCode, validateProposal } from '../src/utils/venue-patch';
+import { canonicalVenueCode } from '../src/utils/venue-patch';
 import type { VenueEntry, VenuePatch } from '../src/utils/venue-patch';
 
 type GhIssue = {
@@ -200,27 +201,35 @@ async function collectProposals(venues: Record<string, VenueEntry>): Promise<{
   resolvedCandidates: { id: unknown; body: unknown }[];
 }> {
   const batchPrs = await findBatchPrs();
+  const queueIssues = await findQueueIssues();
   const sources: GhComment[] = [];
   for (const pr of batchPrs) {
     sources.push(...(await ghPaginated<GhComment>(`/issues/${pr.number}/comments`)));
   }
-  for (const issue of await findQueueIssues()) {
+  for (const issue of queueIssues) {
     sources.push(...(await ghPaginated<GhComment>(`/issues/${issue.number}/comments`)));
   }
+
+  // The resolution ledger lives on the oldest queue issue's body: ledgered
+  // comments are already reflected in venues.json and stay hidden (same
+  // content) so a superseded correction can never resurface and revert it.
+  const ledger = parseResolvedLedger(queueIssues[0]?.body);
 
   const parsed = sources
     .map((comment) => ({ comment, proposal: parseProposalComment(comment) }))
     .filter(
       (entry): entry is { comment: GhComment; proposal: ParsedProposal } => entry.proposal !== null,
-    );
+    )
+    .filter((entry) => !isResolutionLedgered(ledger, entry.comment, entry.proposal));
 
   const relevant: ParsedProposal[] = [];
   const resolvedCandidates: { id: unknown; body: unknown }[] = [];
   for (const { comment, proposal } of parsed) {
     if (isSatisfiedByBaseline(proposal, venues)) {
-      // Already in venues.json: never apply, and remember to mark it
-      // resolved so it cannot resurface after a later correction supersedes
-      // it (which would silently revert that correction).
+      // Already in venues.json: never apply, and remember to record it
+      // resolved in the ledger so it cannot resurface after a later
+      // correction supersedes it (which would silently revert that
+      // correction).
       resolvedCandidates.push({ id: comment.id, body: comment.body });
     } else {
       relevant.push(proposal);
@@ -229,7 +238,7 @@ async function collectProposals(venues: Record<string, VenueEntry>): Promise<{
   if (resolvedCandidates.length > 0) {
     console.log(
       `${resolvedCandidates.length} proposal(s) already present in venues.json ` +
-        `(marked resolved on open)`,
+        `(recorded in the resolution ledger on open)`,
     );
   }
   return { relevant, resolvedCandidates };
@@ -289,7 +298,7 @@ async function carryUnresolvedContested(
   const queues = await findQueueIssues();
   const queue =
     queues[0] ??
-    (await gh<{ number: string }>('/issues', {
+    (await gh<GhIssue>('/issues', {
       method: 'POST',
       body: JSON.stringify({
         title: 'Venue batch queue',
@@ -298,18 +307,28 @@ async function carryUnresolvedContested(
       }),
     }));
   const rawComments = await ghPaginated<GhComment>(`/issues/${queue.number}/comments`);
+  const ledger = parseResolvedLedger(queue.body);
+  // Dedupe against PENDING queue carries: a ledgered (resolved) carry does
+  // not suppress re-carrying, so a patch contested again later is carried
+  // afresh instead of staying invisible.
   const known = new Set<string>();
   for (const comment of rawComments) {
-    const lenient = lenientProposalOf(comment);
-    if (lenient) {
+    const parsed = parseProposalComment(comment);
+    if (parsed !== null && !isResolutionLedgered(ledger, comment, parsed)) {
       known.add(
-        `${canonicalVenueCode(lenient.venue, Object.keys(venues))}|${stableKey(lenient.patch)}`,
+        `${canonicalVenueCode(parsed.venue, Object.keys(venues))}|${stableKey(parsed.patch)}`,
       );
     }
   }
   let posted = 0;
   for (const [canonical, entries] of grouped.contested) {
     for (const entry of entries) {
+      // Legacy-sourced proposals are NOT carried: their durable home is the
+      // open legacy issue itself (no ten-PR window to age out of), and a
+      // queue copy would lose the legacy association — letting a legacy
+      // patch later apply like any ordinary proposal, which the manual-only
+      // invariant forbids.
+      if (entry.source.association === 'legacy-issue') continue;
       const key = `${canonical}|${stableKey(entry.patch)}`;
       if (known.has(key)) continue;
       known.add(key);
@@ -331,18 +350,6 @@ async function carryUnresolvedContested(
     }
   }
   return posted;
-}
-
-/** Parses a comment's fenced proposal ignoring the resolved marker. */
-function lenientProposalOf(comment: GhComment): { venue: string; patch: VenuePatch } | null {
-  const code = getCodeBlock(comment.body);
-  if (!code) return null;
-  try {
-    const parsed = validateProposal(JSON.parse(code));
-    return parsed.ok ? { venue: parsed.venue, patch: parsed.patch } : null;
-  } catch {
-    return null;
-  }
 }
 
 type RefreshResult = {
@@ -549,11 +556,29 @@ function activePrHead(prNumber: number): PrHeadInfo {
  * and a PR edit) the author may have edited the comment into a different
  * proposal — that edit stays pending, never stamped resolved.
  */
+/**
+ * Records resolved proposals in the resolution ledger on the queue issue —
+ * never by editing the authors' comments, which is inherently clobber-prone
+ * (a read-modify-write race could overwrite an edit made between our read and
+ * write). Each entry is a comment id plus a digest of the validated patch:
+ * identical content stays resolved forever (a superseded correction can never
+ * resurface and revert it), while an author's edit changes the digest and
+ * resurfaces the proposal as pending.
+ *
+ * Each comment is re-fetched immediately before recording and re-checked
+ * against the baseline: an author's edit between scan and mark keeps the
+ * proposal pending instead of being recorded as resolved.
+ */
 async function markResolved(
   resolvedCandidates: { id: unknown; body: unknown }[],
   venues: Record<string, VenueEntry>,
 ) {
+  if (resolvedCandidates.length === 0) {
+    return;
+  }
   let failures = 0;
+  let ledgerBody: string | null = null;
+  let ledgerIssue: { number: number } | null = null;
   for (const { id, body: scannedBody } of resolvedCandidates) {
     if (typeof id !== 'number') {
       continue;
@@ -561,8 +586,8 @@ async function markResolved(
     try {
       const fresh = await gh<unknown>(`/issues/comments/${id}`);
       // Equality guard: if the author edited the comment between scan and
-      // mark, PATCH would overwrite their edit with the stale body — leave
-      // it pending; the next open re-evaluates the edited content instead.
+      // mark, record nothing — leave it pending; the next open re-evaluates
+      // the edited content instead.
       if (
         fresh !== null &&
         typeof fresh === 'object' &&
@@ -570,29 +595,50 @@ async function markResolved(
       ) {
         continue;
       }
-      const decision = resolutionDecision(
-        fresh === null || typeof fresh !== 'object' ? null : (fresh as { body?: unknown }),
-        venues,
-      );
+      const freshComment =
+        fresh === null || typeof fresh !== 'object' ? null : (fresh as { body?: unknown });
+      const decision = resolutionDecision(freshComment, venues);
       if (decision.action === 'skip') {
-        // Edited since the scan (or already marked / no longer a proposal):
-        // leave it pending.
+        // Edited since the scan or no longer a valid proposal: leave pending.
         continue;
       }
-      await gh(`/issues/comments/${id}`, {
-        method: 'PATCH',
-        body: JSON.stringify({ body: `${decision.body}\n\n${PROPOSAL_RESOLVED_MARKER}` }),
+      const parsed = parseProposalComment(freshComment);
+      if (parsed === null) {
+        continue;
+      }
+      if (ledgerBody === null || ledgerIssue === null) {
+        const queues = await findQueueIssues();
+        ledgerIssue =
+          queues[0] ??
+          (await gh<{ number: number }>('/issues', {
+            method: 'POST',
+            body: JSON.stringify({
+              title: 'Venue batch queue',
+              labels: [QUEUE_LABEL],
+              body: 'Proposals posted here are picked up by the next venue batch PR.',
+            }),
+          }));
+        const queue = await gh<{ body?: unknown }>(`/issues/${ledgerIssue.number}`);
+        ledgerBody = typeof queue.body === 'string' ? queue.body : '';
+      }
+      const nextBody = withResolvedLedgerEntry(ledgerBody, {
+        id,
+        digest: stableKey(parsed.patch),
       });
+      await gh(`/issues/${ledgerIssue.number}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ body: nextBody }),
+      });
+      ledgerBody = nextBody;
     } catch (err) {
       failures += 1;
-      console.error(`⚠ could not mark comment ${id} resolved: ${err.message}`);
+      console.error(`⚠ could not record comment ${id} as resolved: ${err.message}`);
     }
   }
   if (failures > 0) {
     console.error(
-      `⚠ ${failures} resolution marker(s) failed; retried on the next open. ` +
-        "If this is a 403, GITHUB_TOKEN cannot edit other users' comments — " +
-        'the satisfied-filter still protects the data meanwhile.',
+      `⚠ ${failures} resolution ledger entr(ies) failed; retried on the next open. ` +
+        'The satisfied-filter still protects the data meanwhile.',
     );
   }
 }
@@ -626,21 +672,30 @@ async function openInner() {
   // inspection and push.
   let expectedRemoteSha: string | null = null;
   const remoteTip = remoteBranchTip(branch);
-  if (remoteTip !== null) {
-    const subjects = execFileSync(
-      'git',
-      ['log', `origin/master..origin/${branch}`, '--format=%s'],
-      { cwd: REPO_ROOT, encoding: 'utf-8' },
-    )
-      .trim()
-      .split('\n')
-      .filter(Boolean);
-    const foreign = foreignBatchSubjects(subjects);
-    if (foreign.length > 0) {
-      throw new Error(
-        `batch branch ${branch} carries commits the batch script did not create — resolve them manually before refreshing:\n${foreign.join('\n')}`,
-      );
+  const commitSubjects = (ref: string): string[] => {
+    try {
+      return execFileSync('git', ['log', `origin/master..${ref}`, '--format=%s'], {
+        cwd: REPO_ROOT,
+        encoding: 'utf-8',
+      })
+        .trim()
+        .split('\n')
+        .filter(Boolean);
+    } catch {
+      return []; // ref does not exist locally
     }
+  };
+  // Inspect BOTH the remote tip and the local branch: checkout -B would
+  // discard local-only commits (unpushed manual work) just as blind as it
+  // discards pushed ones, so the foreign-commit guard covers both.
+  const subjects = [...commitSubjects(`origin/${branch}`), ...commitSubjects(branch)];
+  const foreign = foreignBatchSubjects([...new Set(subjects)]);
+  if (foreign.length > 0) {
+    throw new Error(
+      `batch branch ${branch} carries commits the batch script did not create — resolve them manually before refreshing:\n${foreign.join('\n')}`,
+    );
+  }
+  if (remoteTip !== null) {
     expectedRemoteSha = remoteTip;
   }
 

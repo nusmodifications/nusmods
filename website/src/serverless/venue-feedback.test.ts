@@ -6,7 +6,7 @@ import {
   postVenueFeedback,
   proposalCommentBody,
 } from './venue-feedback';
-import { parseProposalComment } from '../utils/venue-batch';
+import { parseProposalComment, stableKey, withResolvedLedgerEntry } from '../utils/venue-batch';
 
 const PROPOSAL_MARKER = '<!-- venue-proposal v1 -->';
 
@@ -15,12 +15,24 @@ type Call = { url: string; method: string; body?: string };
 function createFetchMock(
   options: {
     activePrs?: { number: number; pull_request: unknown; body?: unknown }[];
+    /** Open legacy `venue data` issues, in body-or-comment proposal form. */
+    legacyIssues?: {
+      number: number;
+      body?: unknown;
+      comments?: { body: unknown; html_url?: string; user?: { login?: string } }[];
+    }[];
     /** Batch PRs visible with state=all (GET scans closed/merged ones too). */
     allActivePrs?: { number: number; pull_request: unknown }[];
-    queueIssues?: { number: number }[];
+    queueIssues?: { number: number; body?: unknown }[];
     comments?: Record<
       number,
-      { body: string; user?: { login?: string }; author_association?: string; html_url?: string }[]
+      {
+        body: string;
+        id?: number;
+        user?: { login?: string };
+        author_association?: string;
+        html_url?: string;
+      }[]
     >;
     createdIssueNumber?: number;
   } = {},
@@ -48,9 +60,13 @@ function createFetchMock(
       if (url.includes('labels=venue-batch-queue')) {
         return json(options.queueIssues ?? []);
       }
+      if (url.includes('labels=venue%20data')) {
+        return json(options.legacyIssues ?? []);
+      }
       const match = url.match(/issues\/(\d+)\/comments/);
       if (match) {
-        return json(options.comments?.[Number(match[1])] ?? []);
+        const legacy = options.legacyIssues?.find((issue) => issue.number === Number(match[1]));
+        return json(options.comments?.[Number(match[1])] ?? legacy?.comments ?? []);
       }
       return json([]);
     }
@@ -340,8 +356,50 @@ describe('getVenueProposals', () => {
     await getVenueProposals({ query: { venue: 'E5-01' } } as never, second as never);
 
     expect(second.statusCode).toBe(200);
-    // Only the first request fanned out to GitHub's label endpoints.
+    // Only the first request fanned out to GitHub's label endpoints
+    // (batch PRs + queue + legacy issues).
     const labelLookups = calls.filter((call) => call.url.includes('labels='));
-    expect(labelLookups).toHaveLength(2);
+    expect(labelLookups).toHaveLength(3);
+  });
+
+  it('hides ledgered proposals and shows open legacy corrections', async () => {
+    const marker = '<!-- venue-proposal v1 -->';
+    const ledgerBody = withResolvedLedgerEntry('Queue intro.', {
+      id: 90,
+      digest: stableKey({ floor: 3 }),
+    });
+    const { mock } = createFetchMock({
+      activePrs: [{ number: 55, pull_request: {} }],
+      queueIssues: [{ number: 42, body: ledgerBody }],
+      comments: {
+        55: [
+          // Ledgered (resolved): hidden.
+          {
+            body: `${marker}\n\n\`\`\`json\n${JSON.stringify({ 'COM1-B108': { floor: 3 } })}\n\`\`\`\n`,
+            user: { login: 'old' },
+            id: 90,
+          },
+        ],
+      },
+      legacyIssues: [
+        {
+          number: 700,
+          body: `**Update proposed:**\n\n\`\`\`json\n"COM1-B108": { "floor": 4 }\n\`\`\`\n`,
+        },
+      ],
+    });
+    vi.stubGlobal('fetch', mock);
+    vi.stubEnv('GITHUB_API_TOKEN', 'test-token');
+
+    const res = mockRes();
+    await getVenueProposals({ query: { venue: 'COM1-B108' } } as never, res as never);
+
+    expect(res.statusCode).toBe(200);
+    const proposals = (res.body as { proposals: { association: string | null; patch: object }[] })
+      .proposals;
+    // Ledgered comment hidden; legacy correction visible.
+    expect(proposals).toHaveLength(1);
+    expect(proposals[0].association).toBe('legacy-issue');
+    expect(proposals[0].patch).toEqual({ floor: 4 });
   });
 });

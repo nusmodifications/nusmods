@@ -17,8 +17,12 @@ import type { Submission, VenueEntry, VenuePatch } from '../utils/venue-patch';
 import {
   PROPOSAL_MARKER,
   REVIEW_INDEX_HEADER,
+  isResolutionLedgered,
   isSatisfiedByBaseline,
+  parseLegacyIssueProposal,
   parseProposalComment,
+  parseResolvedLedger,
+  stableKey,
 } from '../utils/venue-batch';
 import type { ParsedProposal } from '../utils/venue-batch';
 import type { Handler } from './handler';
@@ -30,6 +34,9 @@ const REPO = 'nusmodifications/nusmods';
 const API = `https://api.github.com/repos/${REPO}`;
 const ACTIVE_LABEL = 'venue-batch-active';
 const QUEUE_LABEL = 'venue-batch-queue';
+const LEGACY_LABEL = 'venue data';
+// Planning/meta issues that carry the legacy label but are not corrections.
+const SKIP_LEGACY_ISSUES = new Set([4533, 4551]);
 const QUEUE_ISSUE_TITLE = 'Venue batch queue';
 
 type GhIssue = {
@@ -232,13 +239,74 @@ export const getVenueProposals: Handler = async (req, res) => {
       sources.push(...(await ghPaginated(`/issues/${issue.number}/comments`)));
     }
 
+    // Resolution ledger (oldest queue issue body): ledgered comments are
+    // already reflected in venues.json and stay hidden.
+    const ledger = parseResolvedLedger(queues[0]?.body);
+
+    const batchParsed = sources
+      .map(parseProposalComment)
+      .filter((proposal) => proposal !== null)
+      .filter(
+        (proposal) =>
+          !isResolutionLedgered(ledger, proposal.source as { id?: unknown }, proposal) &&
+          // Already reflected in venues.json: not an "existing proposal" the
+          // reporter needs to see (same rule the batch script applies).
+          !isSatisfiedByBaseline(proposal, venues),
+      );
+
+    // Legacy `venue data` issues also count as pending corrections: the
+    // batch flow includes them in contest detection, so the form must show
+    // them too (invariant 6) — otherwise a venue with an open legacy
+    // correction looks like it has none. Latest valid proposal per issue
+    // wins, from the body or its comments.
+    const legacyIssues = (
+      await ghPaginated(`/issues?labels=${encodeURIComponent(LEGACY_LABEL)}&state=open`)
+    )
+      .filter((issue) => !issue.pull_request && !SKIP_LEGACY_ISSUES.has(issue.number))
+      .sort((a, b) => a.number - b.number);
+    const legacyParsed: ParsedProposal[] = [];
+    for (const issue of legacyIssues) {
+      const candidates: ParsedProposal[] = [];
+      const fromBody = parseLegacyIssueProposal(issue.body);
+      if (fromBody) {
+        candidates.push({
+          venue: fromBody.venue,
+          patch: fromBody.patch,
+          source: { login: issue.user?.login, association: 'legacy-issue', url: issue.html_url },
+        });
+      }
+      const comments = (await ghPaginated(`/issues/${issue.number}/comments`)) as {
+        body?: unknown;
+        html_url?: string;
+        user?: { login?: string };
+      }[];
+      for (const comment of comments) {
+        const fromComment = parseLegacyIssueProposal(comment.body);
+        if (fromComment) {
+          candidates.push({
+            venue: fromComment.venue,
+            patch: fromComment.patch,
+            source: {
+              login: comment.user?.login,
+              association: 'legacy-issue',
+              url: comment.html_url ?? issue.html_url,
+            },
+          });
+        }
+      }
+      const picked = candidates[candidates.length - 1];
+      if (picked) legacyParsed.push(picked);
+    }
+    const batchKeys = new Set(batchParsed.map((p) => `${p.venue}|${stableKey(p.patch)}`));
+
     proposalCorpus = {
-      parsed: sources
-        .map(parseProposalComment)
-        .filter((proposal) => proposal !== null)
-        // Already reflected in venues.json: not an "existing proposal" the
-        // reporter needs to see (same rule the batch script applies).
-        .filter((proposal) => !isSatisfiedByBaseline(proposal, venues)),
+      parsed: [
+        ...batchParsed,
+        ...legacyParsed.filter(
+          (p) =>
+            !isSatisfiedByBaseline(p, venues) && !batchKeys.has(`${p.venue}|${stableKey(p.patch)}`),
+        ),
+      ],
       expiresAt: Date.now() + PROPOSAL_CACHE_TTL_MS,
     };
   }
