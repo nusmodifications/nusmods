@@ -557,6 +557,42 @@ describe('resolution ledger', () => {
     expect(parseResolvedLedger(result)).toEqual([{ id: 6, digest: 'a'.repeat(64) }]);
   });
 
+  it('refuses adjacent blocks that are not writer-shaped ledgers', () => {
+    // Empty arrays pass a bare length check vacuously, and loose id/digest
+    // typing accepted foreign JSON objects: writer-shaped means nonempty,
+    // positive safe-integer ids, 64-char lowercase-hex digests.
+    const wrap = (json: string) => [RESOLVED_LEDGER_MARKER, '```json', json, '```'].join('\n');
+
+    const empty = withResolvedLedgerEntry(wrap('[]'), { id: 7, digest: 'b'.repeat(64) });
+    expect(empty).toContain('[]');
+    expect(parseResolvedLedger(empty)).toEqual([{ id: 7, digest: 'b'.repeat(64) }]);
+
+    const foreign = withResolvedLedgerEntry(wrap('[{"id":1,"digest":"example"}]'), {
+      id: 8,
+      digest: 'c'.repeat(64),
+    });
+    expect(foreign).toContain('"example"');
+    expect(parseResolvedLedger(foreign)).toEqual([{ id: 8, digest: 'c'.repeat(64) }]);
+
+    // Non-positive and non-integer ids are equally foreign.
+    const badIds = withResolvedLedgerEntry(wrap('[{"id":0,"digest":"' + 'd'.repeat(64) + '"}]'), {
+      id: 9,
+      digest: 'e'.repeat(64),
+    });
+    expect(badIds).toContain('"id":0');
+    expect(parseResolvedLedger(badIds)).toEqual([{ id: 9, digest: 'e'.repeat(64) }]);
+  });
+
+  it('requires the writer exact opening fence shape', () => {
+    // An adjacent fence that is not ```json never becomes a ledger span:
+    // the fenced content stays untouched and the marker drops alone.
+    const body = [RESOLVED_LEDGER_MARKER, '```', '[]', '```'].join('\n');
+    const result = withResolvedLedgerEntry(body, { id: 10, digest: 'f'.repeat(64) });
+    expect(result).toContain('[]');
+    expect(result.split(RESOLVED_LEDGER_MARKER).length - 1).toBe(1);
+    expect(parseResolvedLedger(result)).toEqual([{ id: 10, digest: 'f'.repeat(64) }]);
+  });
+
   it('ignores bodies without a ledger', () => {
     expect(parseResolvedLedger('plain queue body')).toEqual([]);
     expect(parseResolvedLedger(undefined)).toEqual([]);

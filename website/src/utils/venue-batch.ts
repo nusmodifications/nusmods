@@ -197,55 +197,57 @@ function ledgerBlockLines(entries: ResolvedLedgerEntry[]): string[] {
 type LedgerSpan = { marker: number; open: number; close: number };
 
 /**
- * Every marker+fence span in the body. The writer always emits the opening
- * fence ADJACENT to the marker line, so a marker followed by anything else
- * is prose, not a ledger block: its fence is NOT searched for arbitrarily
- * far (a distant fence may front unrelated content that must never be
- * consumed). Duplicate or malformed blocks can still exist (hand edits,
- * interrupted writes): parsing MERGES all parseable ones so no history is
- * discarded, and writing consolidates them surgically — see
+ * Every marker+fence span in the body. The writer's exact block shape is
+ * required: the opening fence must be the ADJACENT line and read exactly
+ * ```json, the closing fence a bare ```. A marker followed by anything else
+ * is prose, not a ledger block: no unbounded fence search, no consuming
+ * nested or unrelated fences. Duplicate or malformed blocks can still exist
+ * (hand edits, interrupted writes): parsing MERGES all parseable ones so no
+ * history is discarded, and writing consolidates them surgically — see
  * withResolvedLedgerEntry.
  */
 function findLedgerSpans(lines: string[]): LedgerSpan[] {
   const spans: LedgerSpan[] = [];
   for (let marker = 0; marker < lines.length; marker++) {
     if (lines[marker].trim() !== RESOLVED_LEDGER_MARKER) continue;
-    // Orphan marker (nothing, or non-fence, on the next line): carries no
-    // block; the writer drops just the marker line.
-    if (marker + 1 >= lines.length || !lines[marker + 1].trimStart().startsWith('```')) {
+    // Orphan marker (next line is not the writer's opening fence): carries
+    // no block; the writer drops just the marker line.
+    if (marker + 1 >= lines.length || lines[marker + 1].trimEnd() !== '```json') {
       spans.push({ marker, open: -1, close: -1 });
       continue;
     }
     const open = marker + 1;
-    const close = lines.findIndex(
-      (line, index) => index > open && line.trimStart().startsWith('```'),
-    );
+    const close = lines.findIndex((line, index) => index > open && line.trim() === '```');
     spans.push({ marker, open, close });
   }
   return spans;
 }
 
 /**
- * Entries of a span, or null when the span is NOT a ledger block. Two
- * conditions must hold for destructive consolidation to be authorised:
- * a bounded fence (guaranteed adjacent by findLedgerSpans), and an array
- * whose EVERY element is a valid entry — the writer only emits filtered
- * entries, so an array containing non-entry elements ([1,2], a hand-edit
- * mix, or an all-invalid array like []) is foreign content, never ours.
- * A stray marker fronting an unrelated code block lands here and must
- * never be treated as ledger data.
+ * Entries of a span, or null when the span is NOT a ledger block. Destructive
+ * consolidation is authorised only for WRITER-SHAPED content: a JSON array
+ * that is nonempty (the writer's blocks never are empty), whose EVERY element
+ * is a valid entry — a positive safe-integer comment id and a 64-char
+ * lowercase-hex digest — and of which there are no foreign elements. Anything
+ * else ([] , [{"id":1,"digest":"example"}], a hand-edited mix, unparseable
+ * JSON) is foreign content that must be preserved, never consumed. A
+ * genuinely ledger-shaped foreign block remains inherently
+ * indistinguishable — the accepted limit of body-based ledgers.
  */
 function ledgerEntriesOf(lines: string[], span: LedgerSpan): ResolvedLedgerEntry[] | null {
   if (span.open === -1 || span.close === -1) return null;
   try {
     const parsed = JSON.parse(lines.slice(span.open + 1, span.close).join('\n')) as unknown;
-    if (!Array.isArray(parsed)) return null;
+    if (!Array.isArray(parsed) || parsed.length === 0) return null;
     const entries = parsed.filter(
       (entry): entry is ResolvedLedgerEntry =>
         entry !== null &&
         typeof entry === 'object' &&
         typeof (entry as ResolvedLedgerEntry).id === 'number' &&
-        typeof (entry as ResolvedLedgerEntry).digest === 'string',
+        Number.isSafeInteger((entry as ResolvedLedgerEntry).id) &&
+        (entry as ResolvedLedgerEntry).id > 0 &&
+        typeof (entry as ResolvedLedgerEntry).digest === 'string' &&
+        /^[0-9a-f]{64}$/.test((entry as ResolvedLedgerEntry).digest),
     );
     if (entries.length !== parsed.length) return null;
     return entries;
