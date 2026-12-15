@@ -224,14 +224,19 @@ function findLedgerSpans(lines: string[]): LedgerSpan[] {
 }
 
 /**
- * Entries of a span, or null when the span is NOT a ledger block. Destructive
- * consolidation is authorised only for WRITER-SHAPED content: a JSON array
- * that is nonempty (the writer's blocks never are empty), whose EVERY element
- * is a valid entry — a positive safe-integer comment id and a 64-char
- * lowercase-hex digest — and of which there are no foreign elements. Anything
- * else ([] , [{"id":1,"digest":"example"}], a hand-edited mix, unparseable
- * JSON) is foreign content that must be preserved, never consumed. A
- * genuinely ledger-shaped foreign block remains inherently
+ * Entries of a span, or null when the span is NOT our ledger block.
+ *
+ * A block is OURS iff it yields at least one valid WRITER-SHAPED entry: a
+ * nonempty JSON array with a positive safe-integer comment id and a 64-char
+ * lowercase-hex digest (exactly what resolutionDigest emits). Corrupt
+ * elements beside valid ones (a stray null, a hand-edit slip) are corruption:
+ * the reader recovers the valid records — a dropped resolution would
+ * reactivate a superseded proposal — and the writer drops the corrupt
+ * elements when it consolidates the block.
+ *
+ * ZERO valid entries makes the block foreign content (empty array, [1,2],
+ * {"id":1,"digest":"example"}, unparseable JSON): it is preserved untouched,
+ * never consumed. A genuinely ledger-shaped foreign block remains inherently
  * indistinguishable — the accepted limit of body-based ledgers.
  */
 function ledgerEntriesOf(lines: string[], span: LedgerSpan): ResolvedLedgerEntry[] | null {
@@ -249,7 +254,9 @@ function ledgerEntriesOf(lines: string[], span: LedgerSpan): ResolvedLedgerEntry
         typeof (entry as ResolvedLedgerEntry).digest === 'string' &&
         /^[0-9a-f]{64}$/.test((entry as ResolvedLedgerEntry).digest),
     );
-    if (entries.length !== parsed.length) return null;
+    // At least one valid writer-shaped entry makes this OUR block; zero
+    // means foreign content, which must never be consumed.
+    if (entries.length === 0) return null;
     return entries;
   } catch {
     return null;

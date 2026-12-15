@@ -593,6 +593,29 @@ describe('resolution ledger', () => {
     expect(parseResolvedLedger(result)).toEqual([{ id: 10, digest: 'f'.repeat(64) }]);
   });
 
+  it('recovers valid records from a mixed (hand-corrupted) ledger block', () => {
+    // Operations final-round MEDIUM: one corrupt element must not discard
+    // the valid resolutions beside it — a dropped record would reactivate a
+    // superseded proposal. The reader recovers the valid subset, and the
+    // next write carries it into the canonical block, dropping the corrupt
+    // element. Zero-valid blocks ([]) stay foreign and are preserved.
+    const digestA = 'a'.repeat(64);
+    const body = [
+      RESOLVED_LEDGER_MARKER,
+      '```json',
+      JSON.stringify([{ id: 1, digest: digestA }, null], null, 2),
+      '```',
+    ].join('\n');
+    expect(parseResolvedLedger(body)).toEqual([{ id: 1, digest: digestA }]);
+
+    const result = withResolvedLedgerEntry(body, { id: 2, digest: 'b'.repeat(64) });
+    expect(parseResolvedLedger(result)).toEqual([
+      { id: 1, digest: digestA },
+      { id: 2, digest: 'b'.repeat(64) },
+    ]);
+    expect(result).not.toContain('null');
+  });
+
   it('ignores bodies without a ledger', () => {
     expect(parseResolvedLedger('plain queue body')).toEqual([]);
     expect(parseResolvedLedger(undefined)).toEqual([]);
