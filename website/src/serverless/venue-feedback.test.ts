@@ -28,6 +28,8 @@ function createFetchMock(
     /** Batch PRs visible with state=all (GET scans closed/merged ones too). */
     allActivePrs?: { number: number; pull_request: unknown }[];
     queueIssues?: { number: number; body?: unknown }[];
+    /** Queue issues visible with state=all (GET scans closed ones too). */
+    allQueueIssues?: { number: number; body?: unknown }[];
     comments?: Record<
       number,
       {
@@ -62,6 +64,13 @@ function createFetchMock(
         return json(options.activePrs ?? []);
       }
       if (url.includes('labels=venue-batch-queue')) {
+        // GET proposal scans read ALL queue states — a closed queue must not
+        // hide pending submissions — while the POST target lookup reads
+        // state=open. A mock that ignored the state would not catch a scope
+        // regression (same rule as the batch-PR lookup above).
+        if (url.includes('state=all')) {
+          return json(options.allQueueIssues ?? options.queueIssues ?? []);
+        }
         return json(options.queueIssues ?? []);
       }
       if (url.includes('labels=venue%20data')) {
@@ -405,5 +414,32 @@ describe('getVenueProposals', () => {
     expect(proposals).toHaveLength(1);
     expect(proposals[0].association).toBe('legacy-issue');
     expect(proposals[0].patch).toEqual({ floor: 4 });
+  });
+
+  it('shows pending proposals from CLOSED queue issues (any-state scan)', async () => {
+    // Invariant 5: closing a queue must not hide pending submissions. The
+    // open-queue list is EMPTY here; only a state=all scan can find the
+    // proposal on the closed queue.
+    const proposalBody = `${PROPOSAL_MARKER}\n\n\`\`\`json\n${JSON.stringify({
+      'COM1-B108': { floor: 3 },
+    })}\n\`\`\`\n`;
+    const { mock } = createFetchMock({
+      activePrs: [{ number: 55, pull_request: {} }],
+      queueIssues: [],
+      allQueueIssues: [{ number: 41, body: 'Closed queue.' }],
+      comments: {
+        41: [{ body: proposalBody, user: { login: 'bob' }, id: 410 }],
+      },
+    });
+    vi.stubGlobal('fetch', mock);
+    vi.stubEnv('GITHUB_API_TOKEN', 'test-token');
+
+    const res = mockRes();
+    await getVenueProposals({ query: { venue: 'COM1-B108' } } as never, res as never);
+
+    expect(res.statusCode).toBe(200);
+    const proposals = (res.body as { proposals: { author: string | null }[] }).proposals;
+    expect(proposals).toHaveLength(1);
+    expect(proposals[0].author).toBe('bob');
   });
 });

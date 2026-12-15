@@ -55,6 +55,7 @@ import {
   parseResolvedLedger,
   withResolvedLedgerEntry,
   isResolutionLedgered,
+  sameLedgerEntry,
   MAX_BATCH_PRS_READ,
   GH_MAX_PAGES,
   BATCH_COMMIT_SUBJECTS,
@@ -66,6 +67,7 @@ import type {
   LegacyProposal,
   ParsedProposal,
   PrHeadInfo,
+  ResolvedLedgerEntry,
 } from '../src/utils/venue-batch';
 import { canonicalVenueCode } from '../src/utils/venue-patch';
 import type { VenueEntry, VenuePatch } from '../src/utils/venue-patch';
@@ -622,6 +624,25 @@ function activePrHead(prNumber: number): PrHeadInfo {
 }
 
 /**
+ * Fresh-read the ledger queue's body, append `entry`, PATCH, then re-read and
+ * confirm the entry is present; returns whether it is verified. GitHub has no
+ * conditional issue-body write, so every write re-reads first and verifies
+ * after — callers retry and fail closed. Shared by the per-entry loop and the
+ * final audit so both record through ONE code path.
+ */
+async function patchLedgerEntry(issueNumber: number, entry: ResolvedLedgerEntry): Promise<boolean> {
+  const queue = await gh<GhIssue>(`/issues/${issueNumber}`);
+  const ledgerBody = typeof queue.body === 'string' ? queue.body : '';
+  await gh(`/issues/${issueNumber}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ body: withResolvedLedgerEntry(ledgerBody, entry) }),
+  });
+  const verify = await gh<GhIssue>(`/issues/${issueNumber}`);
+  const verifyBody = typeof verify.body === 'string' ? verify.body : '';
+  return parseResolvedLedger(verifyBody).some((e) => sameLedgerEntry(e, entry));
+}
+
+/**
  * Records resolved proposals in the resolution ledger on the queue issue —
  * never by editing the authors' comments, which is inherently clobber-prone
  * (a read-modify-write race could overwrite an edit made between our read and
@@ -654,7 +675,7 @@ async function markResolved(
         body: 'Proposals posted here are picked up by the next venue batch PR.',
       }),
     }));
-  const recorded: { id: number; digest: string }[] = [];
+  const recorded: ResolvedLedgerEntry[] = [];
   for (const { id, body: scannedBody } of resolvedCandidates) {
     if (typeof id !== 'number') {
       continue;
@@ -678,20 +699,12 @@ async function markResolved(
     // unverified resolution is exactly the failure mode this ledger exists to
     // prevent (a lost record superseded before the next open could resurface
     // and stage a revert).
-    const entry = { id, digest: resolutionDigest(parsed.venue, parsed.patch, Object.keys(venues)) };
+    const entry: ResolvedLedgerEntry = {
+      id,
+      digest: resolutionDigest(parsed.venue, parsed.patch, Object.keys(venues)),
+    };
     for (let attempt = 1; attempt <= 3; attempt++) {
-      const queue = await gh<GhIssue>(`/issues/${ledgerIssue.number}`);
-      const ledgerBody = typeof queue.body === 'string' ? queue.body : '';
-      const nextBody = withResolvedLedgerEntry(ledgerBody, entry);
-      await gh(`/issues/${ledgerIssue.number}`, {
-        method: 'PATCH',
-        body: JSON.stringify({ body: nextBody }),
-      });
-      const verify = await gh<GhIssue>(`/issues/${ledgerIssue.number}`);
-      const verifyBody = typeof verify.body === 'string' ? verify.body : '';
-      if (
-        parseResolvedLedger(verifyBody).some((e) => e.id === entry.id && e.digest === entry.digest)
-      ) {
+      if (await patchLedgerEntry(ledgerIssue.number, entry)) {
         recorded.push(entry);
         break;
       }
@@ -716,9 +729,7 @@ async function markResolved(
     const queue = await gh<GhIssue>(`/issues/${ledgerIssue.number}`);
     const ledgerBody = typeof queue.body === 'string' ? queue.body : '';
     const present = parseResolvedLedger(ledgerBody);
-    const missing = recorded.filter(
-      (e) => !present.some((p) => p.id === e.id && p.digest === e.digest),
-    );
+    const missing = recorded.filter((e) => !present.some((p) => sameLedgerEntry(p, e)));
     if (missing.length === 0) {
       break;
     }
@@ -729,12 +740,7 @@ async function markResolved(
     }
     console.warn(`⚠ ${missing.length} ledger entr(ies) lost after verification; re-recording`);
     for (const missingEntry of missing) {
-      const freshQueue = await gh<GhIssue>(`/issues/${ledgerIssue.number}`);
-      const freshBody = typeof freshQueue.body === 'string' ? freshQueue.body : '';
-      await gh(`/issues/${ledgerIssue.number}`, {
-        method: 'PATCH',
-        body: JSON.stringify({ body: withResolvedLedgerEntry(freshBody, missingEntry) }),
-      });
+      await patchLedgerEntry(ledgerIssue.number, missingEntry);
     }
   }
 }

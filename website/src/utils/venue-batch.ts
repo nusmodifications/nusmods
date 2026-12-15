@@ -244,20 +244,37 @@ function ledgerEntriesOf(lines: string[], span: LedgerSpan): ResolvedLedgerEntry
   }
 }
 
-export function parseResolvedLedger(queueBody: unknown): ResolvedLedgerEntry[] {
-  if (typeof queueBody !== 'string') return [];
-  const lines = queueBody.split('\n');
+/**
+ * Ledger identity: two entries are the same record iff (id, digest) match.
+ * Exported so every reader, writer and audit check compares entries with
+ * ONE predicate — they must never drift apart on what a ledger record is.
+ */
+export function sameLedgerEntry(a: ResolvedLedgerEntry, b: ResolvedLedgerEntry): boolean {
+  return a.id === b.id && a.digest === b.digest;
+}
+
+/**
+ * Union of entry lists deduped by (id, digest), first-seen order wins. Null
+ * lists (spans that are not parseable ledger blocks) contribute nothing.
+ * Shared by the reader and the writer so both agree on what is ledger data.
+ */
+function mergeLedgerEntries(lists: (ResolvedLedgerEntry[] | null)[]): ResolvedLedgerEntry[] {
   const merged: ResolvedLedgerEntry[] = [];
-  for (const span of findLedgerSpans(lines)) {
-    const entries = ledgerEntriesOf(lines, span);
+  for (const entries of lists) {
     if (entries === null) continue;
     for (const entry of entries) {
-      if (!merged.some((e) => e.id === entry.id && e.digest === entry.digest)) {
+      if (!merged.some((m) => sameLedgerEntry(m, entry))) {
         merged.push(entry);
       }
     }
   }
   return merged;
+}
+
+export function parseResolvedLedger(queueBody: unknown): ResolvedLedgerEntry[] {
+  if (typeof queueBody !== 'string') return [];
+  const lines = queueBody.split('\n');
+  return mergeLedgerEntries(findLedgerSpans(lines).map((span) => ledgerEntriesOf(lines, span)));
 }
 
 /**
@@ -276,17 +293,8 @@ export function withResolvedLedgerEntry(queueBody: string, entry: ResolvedLedger
   const lines = queueBody.split('\n');
   const spans = findLedgerSpans(lines);
   const statuses = spans.map((span) => ledgerEntriesOf(lines, span));
-
-  const merged: ResolvedLedgerEntry[] = [];
-  for (const entries of statuses) {
-    if (entries === null) continue;
-    for (const e of entries) {
-      if (!merged.some((m) => m.id === e.id && m.digest === e.digest)) {
-        merged.push(e);
-      }
-    }
-  }
-  const next = [...merged.filter((e) => !(e.id === entry.id && e.digest === entry.digest)), entry];
+  const merged = mergeLedgerEntries(statuses);
+  const next = [...merged.filter((e) => !sameLedgerEntry(e, entry)), entry];
   const block = ledgerBlockLines(next);
 
   const drop = new Set<number>();
@@ -327,9 +335,10 @@ export function isResolutionLedgered(
   parsed: { venue: string; patch: VenuePatch },
   knownVenueCodes: string[],
 ): boolean {
-  if (typeof comment.id !== 'number') return false;
+  const { id } = comment;
+  if (typeof id !== 'number') return false;
   const digest = resolutionDigest(parsed.venue, parsed.patch, knownVenueCodes);
-  return ledger.some((entry) => entry.id === comment.id && entry.digest === digest);
+  return ledger.some((entry) => sameLedgerEntry(entry, { id, digest }));
 }
 
 type RawComment = {
