@@ -2,14 +2,11 @@ import { describe, expect, it } from 'vitest';
 
 import {
   canonicalVenueCode,
+  caseVariantDuplicateGroups,
   patchVenueEntry,
   validateProposal,
   validateSubmission,
 } from './venue-patch';
-import {
-  caseVariantDuplicateGroups,
-  latestProposalFrom,
-} from '../../scripts/apply-venue-updates.js';
 
 describe('validateProposal', () => {
   it('accepts a valid single-venue patch', () => {
@@ -43,7 +40,7 @@ describe('validateProposal', () => {
     expect(validateProposal({ 'COM1-B108': { floor: 3 } }).ok).toBe(true);
     expect(validateProposal({ 'COM1-B108': { floor: 'B1' } }).ok).toBe(true);
     expect(validateProposal({ 'COM1-B108': { floor: null } }).ok).toBe(true);
-    for (const floor of [51, -11, 'x'.repeat(21), {}]) {
+    for (const floor of [51, -11, 2.5, 'x'.repeat(21), {}]) {
       expect(validateProposal({ 'COM1-B108': { floor } }).ok, `floor ${floor}`).toBe(false);
     }
   });
@@ -106,43 +103,15 @@ describe('canonicalVenueCode', () => {
     expect(canonicalVenueCode('com1-b108', ['COM1-B108', 'E3-01'])).toBe('COM1-B108');
   });
 
+  it('prefers an exact key over case variants', () => {
+    // Legacy duplicates (i3-0344 / I3-0344) must not redirect a correction
+    // aimed at one key onto the other.
+    expect(canonicalVenueCode('I3-0344', ['i3-0344', 'I3-0344'])).toBe('I3-0344');
+    expect(canonicalVenueCode('i3-0344', ['i3-0344', 'I3-0344'])).toBe('i3-0344');
+  });
+
   it('upper-cases unknown codes', () => {
     expect(canonicalVenueCode('zzz-1', ['COM1-B108'])).toBe('ZZZ-1');
-  });
-});
-
-describe('latestProposalFrom', () => {
-  const block = (venue: string, room: string) =>
-    `**Update proposed:**\n\n\`\`\`json\n"${venue}": { "roomName": "${room}" }\n\`\`\`\n`;
-  const comment = (venue: string, room: string, login = 'reporter') => ({
-    body: block(venue, room),
-    login,
-    association: 'NONE',
-  });
-
-  it('lets the latest valid proposal within an issue win, with provenance', () => {
-    const result = latestProposalFrom(block('COM1-B108', 'A'), [
-      comment('COM1-B108', 'B', 'editor'),
-    ]);
-    expect(result).not.toBe(null);
-    expect(result?.proposal.patch.roomName).toBe('B');
-    expect(result?.source).toEqual({ kind: 'comment', login: 'editor', association: 'NONE' });
-  });
-
-  it('reports body provenance when the body carries the proposal', () => {
-    const result = latestProposalFrom(block('COM1-B108', 'A'), []);
-    expect(result?.source.kind).toBe('body');
-  });
-
-  it('skips invalid blocks without failing the issue', () => {
-    const result = latestProposalFrom('**Current version:**\n\n```json\n{ "junk": true }\n```\n', [
-      comment('COM1-B108', 'A'),
-    ]);
-    expect(result?.proposal.venue).toBe('COM1-B108');
-  });
-
-  it('returns null when nothing parses', () => {
-    expect(latestProposalFrom('no blocks here', [{ body: 'also none', login: 'x' }])).toBe(null);
   });
 });
 
@@ -176,10 +145,25 @@ describe('validateSubmission', () => {
     expect(validateSubmission({ ...valid, room: 'x'.repeat(121) }).valid).toBe(false);
   });
 
-  it('rejects non-integer or out-of-range floors', () => {
-    for (const floor of [51, -11, 2.5, 'B1', null]) {
+  it('rejects non-integer or out-of-range floors, accepts short labels', () => {
+    for (const floor of [51, -11, 2.5, 'x'.repeat(21)]) {
       expect(validateSubmission({ ...valid, floor }).valid, String(floor)).toBe(false);
     }
+    // Intake and patch validation share one floor rule (venues.json allows
+    // label floors like "Ground"), so they cannot drift apart.
+    expect(validateSubmission({ ...valid, floor: 'Ground' }).valid).toBe(true);
+  });
+
+  it('accepts partial submissions and requires at least one field', () => {
+    const floorOnly = validateSubmission({ venue: 'COM1-B108', floor: 3 });
+    expect(floorOnly.valid).toBe(true);
+    if (floorOnly.valid) {
+      expect(floorOnly.submission.roomName).toBeUndefined();
+      expect(floorOnly.submission.floor).toBe(3);
+    }
+
+    expect(validateSubmission({ venue: 'COM1-B108' }).valid).toBe(false);
+    expect(validateSubmission({ venue: 'COM1-B108', floor: null }).valid).toBe(false);
   });
 
   it('rejects latlng outside Singapore', () => {
@@ -188,10 +172,14 @@ describe('validateSubmission', () => {
     expect(validateSubmission({ ...valid, latlng: [1.29] }).valid).toBe(false);
   });
 
-  it('validates the optional reporter email', () => {
-    expect(validateSubmission({ ...valid, reporterEmail: 'a@b.co' }).valid).toBe(true);
-    expect(validateSubmission({ ...valid, reporterEmail: '' }).valid).toBe(true);
-    expect(validateSubmission({ ...valid, reporterEmail: 'nope' }).valid).toBe(false);
+  it('ignores fields the flow does not collect (no email promise to keep)', () => {
+    // The form no longer collects an email; a stale client posting one must
+    // not fail validation, and the value is never stored anywhere.
+    const result = validateSubmission({ ...valid, reporterEmail: 'nope' });
+    expect(result.valid).toBe(true);
+    if (result.valid) {
+      expect(result.submission).not.toHaveProperty('reporterEmail');
+    }
   });
 
   it('rejects non-object bodies', () => {

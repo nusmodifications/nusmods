@@ -1,0 +1,306 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import {
+  clearProposalCache,
+  getVenueProposals,
+  postVenueFeedback,
+  proposalCommentBody,
+} from './venue-feedback.js';
+import { parseProposalComment } from '../utils/venue-batch.js';
+
+const PROPOSAL_MARKER = '<!-- venue-proposal v1 -->';
+
+type Call = { url: string; method: string; body?: string };
+
+function createFetchMock(
+  options: {
+    activePrs?: { number: number; pull_request: unknown }[];
+    /** Batch PRs visible with state=all (GET scans closed/merged ones too). */
+    allActivePrs?: { number: number; pull_request: unknown }[];
+    queueIssues?: { number: number }[];
+    comments?: Record<
+      number,
+      { body: string; user?: { login?: string }; author_association?: string; html_url?: string }[]
+    >;
+    createdIssueNumber?: number;
+  } = {},
+) {
+  const calls: Call[] = [];
+  const json = (data: unknown, status = 200) => ({
+    ok: status >= 200 && status < 300,
+    status,
+    json: async () => data,
+  });
+
+  const mock = vi.fn(async (url: string, init?: RequestInit) => {
+    const method = init?.method ?? 'GET';
+    calls.push({ url: String(url), method, body: init?.body as string | undefined });
+
+    if (method === 'GET') {
+      if (url.includes('labels=venue-batch-active')) {
+        // POST reads state=open; the GET scan reads state=all — a mock that
+        // ignored the state would not catch a scope regression.
+        if (url.includes('state=all')) {
+          return json(options.allActivePrs ?? options.activePrs ?? []);
+        }
+        return json(options.activePrs ?? []);
+      }
+      if (url.includes('labels=venue-batch-queue')) {
+        return json(options.queueIssues ?? []);
+      }
+      const match = url.match(/issues\/(\d+)\/comments/);
+      if (match) {
+        return json(options.comments?.[Number(match[1])] ?? []);
+      }
+      return json([]);
+    }
+
+    if (url.endsWith('/issues')) {
+      return json({ number: options.createdIssueNumber ?? 77 }, 201);
+    }
+    return json({ id: 1 }, 201);
+  });
+
+  return { mock, calls };
+}
+
+const validBody = {
+  venue: 'COM1-B108',
+  room: 'Lab 2',
+  floor: 3,
+  latlng: [1.2948, 103.774],
+};
+
+function mockRes() {
+  const res = {
+    statusCode: 200,
+    body: undefined as unknown,
+    status(code: number) {
+      res.statusCode = code;
+      return res;
+    },
+    json(body: unknown) {
+      res.body = body;
+      return res;
+    },
+  };
+  return res;
+}
+
+describe('proposalCommentBody', () => {
+  it('carries the marker and a self-contained object', () => {
+    const body = proposalCommentBody({
+      venue: 'COM1-B108',
+      roomName: 'Lab 2',
+      floor: 3,
+      latitude: 1.2948,
+      longitude: 103.774,
+    });
+    expect(body.startsWith(PROPOSAL_MARKER)).toBe(true);
+    expect(body).toContain('"COM1-B108"');
+    expect(body).toContain('"x": 103.774');
+    expect(body).toContain('openstreetmap.org');
+  });
+
+  it('omits location for partial (pin-less) submissions', () => {
+    const body = proposalCommentBody({ venue: 'COM1-B108', roomName: 'Lab 2', floor: 3 });
+    expect(body).not.toContain('openstreetmap.org');
+    expect(body).not.toContain('"location"');
+    expect(body).toContain('"floor": 3');
+  });
+
+  it('round-trips a marker-shaped room name through the batch parser', () => {
+    // An accepted submission whose room name contains the resolution marker
+    // must still parse as a proposal: the marker is only resolution metadata
+    // on a standalone line outside the fenced JSON.
+    const roomName = 'Lab <!-- venue-proposal-resolved -->';
+    const body = proposalCommentBody({ venue: 'COM1-B108', roomName, floor: 3 });
+    const parsed = parseProposalComment({ body, user: { login: 'x' } });
+    expect(parsed?.venue).toBe('COM1-B108');
+    expect(parsed?.patch).toEqual({ roomName, floor: 3 });
+  });
+});
+
+describe('postVenueFeedback', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    clearProposalCache();
+  });
+
+  it('records the proposal on the active batch PR', async () => {
+    const { mock, calls } = createFetchMock({
+      activePrs: [{ number: 55, pull_request: {} }],
+    });
+    vi.stubGlobal('fetch', mock);
+    vi.stubEnv('GITHUB_API_TOKEN', 'test-token');
+
+    const res = mockRes();
+    await postVenueFeedback({ body: validBody } as never, res as never);
+
+    expect(res.statusCode).toBe(202);
+    const commentPost = calls.find(
+      (call) => call.method === 'POST' && call.url.includes('/issues/55/comments'),
+    );
+    expect(commentPost).toBeDefined();
+    expect(commentPost?.body).toContain(PROPOSAL_MARKER);
+    expect(res.body).toMatchObject({ queued: false });
+  });
+
+  it('queues on the tracking issue when no batch PR is open', async () => {
+    const { mock, calls } = createFetchMock({ createdIssueNumber: 77 });
+    vi.stubGlobal('fetch', mock);
+    vi.stubEnv('GITHUB_API_TOKEN', 'test-token');
+
+    const res = mockRes();
+    await postVenueFeedback({ body: validBody } as never, res as never);
+
+    expect(res.statusCode).toBe(202);
+    expect(res.body).toMatchObject({ queued: true });
+    const created = calls.find((call) => call.method === 'POST' && call.url.endsWith('/issues'));
+    expect(created).toBeDefined();
+    const commentPost = calls.find(
+      (call) => call.method === 'POST' && call.url.includes('/issues/77/comments'),
+    );
+    expect(commentPost).toBeDefined();
+  });
+
+  it('reuses an existing queue issue', async () => {
+    const { mock, calls } = createFetchMock({
+      queueIssues: [{ number: 42 }],
+    });
+    vi.stubGlobal('fetch', mock);
+    vi.stubEnv('GITHUB_API_TOKEN', 'test-token');
+
+    const res = mockRes();
+    await postVenueFeedback({ body: validBody } as never, res as never);
+
+    expect(res.statusCode).toBe(202);
+    const created = calls.find((call) => call.method === 'POST' && call.url.endsWith('/issues'));
+    expect(created).toBeUndefined();
+    expect(calls.find((call) => call.url.includes('/issues/42/comments'))).toBeDefined();
+  });
+
+  it('posts to the oldest queue issue when a creation race left several', async () => {
+    const { mock, calls } = createFetchMock({
+      // GitHub lists newest-first; the mock hands them back unsorted.
+      queueIssues: [{ number: 43 }, { number: 42 }, { number: 45 }],
+    });
+    vi.stubGlobal('fetch', mock);
+    vi.stubEnv('GITHUB_API_TOKEN', 'test-token');
+
+    const res = mockRes();
+    await postVenueFeedback({ body: validBody } as never, res as never);
+
+    expect(res.statusCode).toBe(202);
+    expect(
+      calls.find((call) => call.method === 'POST' && call.url.includes('/issues/42/comments')),
+    ).toBeDefined();
+    expect(
+      calls.find((call) => call.method === 'POST' && call.url.includes('/issues/43/comments')),
+    ).toBeUndefined();
+  });
+
+  it('rejects invalid payloads without touching GitHub', async () => {
+    const { mock, calls } = createFetchMock();
+    vi.stubGlobal('fetch', mock);
+    vi.stubEnv('GITHUB_API_TOKEN', 'test-token');
+
+    const res = mockRes();
+    await postVenueFeedback({ body: { ...validBody, latlng: [0, 0] } } as never, res as never);
+
+    expect(res.statusCode).toBe(400);
+    expect(calls).toHaveLength(0);
+  });
+});
+
+describe('getVenueProposals', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    clearProposalCache();
+  });
+
+  it('lists open proposals for the requested venue', async () => {
+    const proposalBody = (patch: object) =>
+      `${PROPOSAL_MARKER}\n\n\`\`\`json\n${JSON.stringify({ 'COM1-B108': patch })}\n\`\`\`\n`;
+    const { mock, calls } = createFetchMock({
+      activePrs: [{ number: 55, pull_request: {} }],
+      comments: {
+        55: [
+          {
+            body: proposalBody({ floor: 3 }),
+            user: { login: 'alice' },
+            author_association: 'MEMBER',
+            html_url: 'https://github.com/nusmodifications/nusmods/pull/55#issuecomment-1',
+          },
+          // Already reflected in venues.json (COM1-B108 floor is -1): not a
+          // pending proposal, must not be listed.
+          { body: proposalBody({ floor: -1 }), user: { login: 'stale' } },
+          { body: 'unrelated chat', user: { login: 'bob' } },
+        ],
+      },
+    });
+    vi.stubGlobal('fetch', mock);
+    vi.stubEnv('GITHUB_API_TOKEN', 'test-token');
+
+    const res = mockRes();
+    await getVenueProposals({ query: { venue: 'COM1-B108' } } as never, res as never);
+
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toEqual({
+      proposals: [
+        {
+          venue: 'COM1-B108',
+          patch: { floor: 3 },
+          author: 'alice',
+          association: 'MEMBER',
+          url: 'https://github.com/nusmodifications/nusmods/pull/55#issuecomment-1',
+        },
+      ],
+    });
+    // The scan reads batch PRs in ANY state (carry-forward scope), not just
+    // the open ones.
+    expect(
+      calls.some(
+        (call) => call.url.includes('labels=venue-batch-active') && call.url.includes('state=all'),
+      ),
+    ).toBe(true);
+  });
+
+  it('requires a venue parameter', async () => {
+    const { mock } = createFetchMock();
+    vi.stubGlobal('fetch', mock);
+    vi.stubEnv('GITHUB_API_TOKEN', 'test-token');
+
+    const res = mockRes();
+    await getVenueProposals({ query: {} } as never, res as never);
+    expect(res.statusCode).toBe(400);
+  });
+
+  it('serves every venue from one bounded corpus scan', async () => {
+    const proposalBody = `${PROPOSAL_MARKER}\n\n\`\`\`json\n${JSON.stringify({
+      'COM1-B108': { floor: 3 },
+    })}\n\`\`\`\n`;
+    const { mock, calls } = createFetchMock({
+      activePrs: [{ number: 55, pull_request: {} }],
+      comments: {
+        55: [{ body: proposalBody, user: { login: 'alice' }, author_association: 'MEMBER' }],
+      },
+    });
+    vi.stubGlobal('fetch', mock);
+    vi.stubEnv('GITHUB_API_TOKEN', 'test-token');
+
+    const first = mockRes();
+    await getVenueProposals({ query: { venue: 'COM1-B108' } } as never, first as never);
+    // A different venue entirely: the corpus cache serves it without a new
+    // GitHub scan (one scan per TTL covers every venue).
+    const second = mockRes();
+    await getVenueProposals({ query: { venue: 'E5-01' } } as never, second as never);
+
+    expect(second.statusCode).toBe(200);
+    // Only the first request fanned out to GitHub's label endpoints.
+    const labelLookups = calls.filter((call) => call.url.includes('labels='));
+    expect(labelLookups).toHaveLength(2);
+  });
+});

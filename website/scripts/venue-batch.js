@@ -1,0 +1,532 @@
+#!/usr/bin/env node
+
+/**
+ * Venue batch PR machinery (#4533).
+ *
+ * refresh: recompute the batch diff (venues.json + optimiser copy) and the
+ *   review index, from proposal comments on the ten most recent batch PRs
+ *   (any state, so contested and late proposals carry forward across merges
+ *   and rollovers), the tracking-issue queue, and open legacy `venue data`
+ *   issues. Read-only against GitHub; writes only the two venues.json copies
+ *   and the index.
+ * open:    refresh, then update the active batch PR in place (branch, body
+ *   and index) — or open one when none is active (the successor's data is
+ *   complete before the current PR closes, so submissions never face a
+ *   missing PR). Also marks resolved proposals (already present in
+ *   venues.json) with a resolution marker so they can never resurface and
+ *   revert a later correction.
+ *
+ * Invariants: contested venues are never applied automatically; nothing
+ * auto-accepts — a human reviews the index and merges the batch PR. The
+ * baseline for every diff is always origin/master, never the working copy,
+ * so repeated runs are idempotent and a contest appearing between runs
+ * cannot leave a stale patch behind.
+ *
+ * Prerequisites: GITHUB_TOKEN (GitHub API) with permission to edit issue
+ * comments — marking resolved proposals PATCHes other users' comments; if
+ * the token cannot, markers fail with a warning and the satisfied-filter
+ * still protects the data. Git credentials must be able to push (gh honors
+ * GITHUB_TOKEN; git push uses your git credential helper / remote auth).
+ * The venue-batch-active and venue-batch-queue labels are created
+ * idempotently on `open`.
+ *
+ * Usage: node scripts/venue-batch.js refresh|open   (any cwd)
+ */
+
+const { execFileSync } = require('child_process');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const {
+  parseLegacyIssueProposal,
+  parseProposalComment,
+  parsePrHeadInfo,
+  resolutionDecision,
+  groupProposals,
+  routeCaseAmbiguous,
+  computePatchedVenues,
+  buildBodyIndex,
+  unexpectedStagedFiles,
+  batchPrPushTarget,
+  isSatisfiedByBaseline,
+  PROPOSAL_RESOLVED_MARKER,
+} = require('../src/utils/venue-batch.js');
+
+const REPO = 'nusmodifications/nusmods';
+const API = `https://api.github.com/repos/${REPO}`;
+const ACTIVE_LABEL = 'venue-batch-active';
+const QUEUE_LABEL = 'venue-batch-queue';
+const LEGACY_LABEL = 'venue data';
+// Planning/meta issues that carry the label but are not venue corrections.
+const SKIP_LEGACY_ISSUES = new Set([4533, 4551]);
+const BATCH_BRANCH = 'venue-batch/next';
+const REPO_ROOT = path.join(__dirname, '../..');
+const VENUES_REL_PATH = 'website/src/data/venues.json';
+const OPTIMISER_REL_PATH = 'website/api/optimiser/_constants/venues.json';
+const VENUES_PATH = path.join(REPO_ROOT, VENUES_REL_PATH);
+const OPTIMISER_PATH = path.join(REPO_ROOT, OPTIMISER_REL_PATH);
+const INDEX_PATH = path.join(os.tmpdir(), 'venue-batch-index.md');
+// 50 pages x 100 = 5000 comments per source before we give up; the guard
+// exists to catch runaway pagination, not to cap realistic batch PRs.
+const MAX_PAGES = 50;
+
+function headers() {
+  if (!process.env.GITHUB_TOKEN) {
+    throw new Error('GITHUB_TOKEN is required');
+  }
+  return {
+    Authorization: `Bearer ${process.env.GITHUB_TOKEN}`,
+    Accept: 'application/vnd.github+json',
+    'User-Agent': 'nusmods-venue-batch',
+  };
+}
+
+async function gh(pathname, options = {}) {
+  const res = await fetch(`${API}${pathname}`, {
+    ...options,
+    headers: { ...headers(), ...options.headers },
+  });
+  if (!res.ok) {
+    throw new Error(`GitHub API responded with ${res.status} for ${pathname}`);
+  }
+  return res.json();
+}
+
+async function ghPaginated(pathname) {
+  const items = [];
+  const separator = pathname.includes('?') ? '&' : '?';
+  for (let page = 1; page <= MAX_PAGES; page++) {
+    const batch = await gh(`${pathname}${separator}per_page=100&page=${page}`);
+    if (!Array.isArray(batch)) {
+      throw new Error(`expected a JSON array from ${pathname}`);
+    }
+    items.push(...batch);
+    if (batch.length < 100) {
+      return items;
+    }
+  }
+  throw new Error(`pagination truncated after ${MAX_PAGES} pages for ${pathname}`);
+}
+
+/**
+ * venues.json straight from origin/master: the single trusted baseline for
+ * every diff, so a stale or patched working copy can never leak into a batch.
+ */
+function loadBaselineVenues() {
+  const json = execFileSync('git', ['show', `origin/master:${VENUES_REL_PATH}`], {
+    cwd: REPO_ROOT,
+    encoding: 'utf-8',
+    maxBuffer: 32 * 1024 * 1024,
+  });
+  return JSON.parse(json);
+}
+
+async function findActiveBatchPr() {
+  const issues = await ghPaginated(`/issues?labels=${encodeURIComponent(ACTIVE_LABEL)}&state=open`);
+  const prs = issues.filter((issue) => issue.pull_request);
+  if (prs.length > 1) {
+    console.error(`⚠ ${prs.length} active batch PRs; using #${prs[0].number}`);
+  }
+  return prs[0] ?? null;
+}
+
+/**
+ * The most recent labeled batch PRs in any state (newest first, capped).
+ * Reading their comments — not just the active PR's — carries contested or
+ * late proposals forward across merges and rollovers instead of dropping
+ * them when a PR closes; proposals already in venues.json are filtered as
+ * no-ops, and resolved ones get a marker (see markResolved).
+ */
+const MAX_BATCH_PRS_READ = 10;
+async function findBatchPrs() {
+  const issues = await ghPaginated(`/issues?labels=${encodeURIComponent(ACTIVE_LABEL)}&state=all`);
+  return issues
+    .filter((issue) => issue.pull_request)
+    .sort((a, b) => b.number - a.number)
+    .slice(0, MAX_BATCH_PRS_READ);
+}
+
+function isPullRequestless(issue) {
+  return !issue.pull_request;
+}
+
+async function findQueueIssues() {
+  const issues = await ghPaginated(`/issues?labels=${encodeURIComponent(QUEUE_LABEL)}&state=open`);
+  // Oldest first: concurrent intake can race two queue issues into existence;
+  // always posting to the oldest keeps proposals in one place.
+  return issues.filter(isPullRequestless).sort((a, b) => a.number - b.number);
+}
+
+// isSatisfiedByBaseline lives in venue-batch.js, shared with the intake
+// endpoint so both agree on what is already reflected in venues.json.
+
+async function collectProposals(venues) {
+  const batchPrs = await findBatchPrs();
+  const sources = [];
+  for (const pr of batchPrs) {
+    sources.push(...(await ghPaginated(`/issues/${pr.number}/comments`)));
+  }
+  for (const issue of await findQueueIssues()) {
+    sources.push(...(await ghPaginated(`/issues/${issue.number}/comments`)));
+  }
+
+  const parsed = sources
+    .map((comment) => ({ comment, proposal: parseProposalComment(comment) }))
+    .filter((entry) => entry.proposal !== null);
+
+  const relevant = [];
+  const resolvedCandidates = [];
+  for (const { comment, proposal } of parsed) {
+    if (isSatisfiedByBaseline(proposal, venues)) {
+      // Already in venues.json: never apply, and remember to mark it
+      // resolved so it cannot resurface after a later correction supersedes
+      // it (which would silently revert that correction).
+      resolvedCandidates.push({ id: comment.id, body: comment.body });
+    } else {
+      relevant.push(proposal);
+    }
+  }
+  if (resolvedCandidates.length > 0) {
+    console.log(
+      `${resolvedCandidates.length} proposal(s) already present in venues.json ` +
+        `(marked resolved on open)`,
+    );
+  }
+  return { relevant, resolvedCandidates };
+}
+
+/**
+ * Open corrections from the pre-batch `venue data` issue flow, for the
+ * carry-over section of the review index. Never applied automatically.
+ */
+async function collectLegacyProposals() {
+  const issues = await ghPaginated(`/issues?labels=${encodeURIComponent(LEGACY_LABEL)}&state=open`);
+  const legacy = [];
+  for (const issue of issues) {
+    if (issue.pull_request || SKIP_LEGACY_ISSUES.has(issue.number)) continue;
+    const proposal = parseLegacyIssueProposal(issue.body);
+    if (!proposal) continue;
+    legacy.push({
+      ...proposal,
+      issueNumber: issue.number,
+      issueUrl: issue.html_url,
+      author: issue.user?.login,
+    });
+  }
+  return legacy;
+}
+
+async function refresh() {
+  // Baseline freshness matters even for a standalone refresh: origin/master
+  // may be stale between pulls.
+  execFileSync('git', ['fetch', 'origin', 'master'], { cwd: REPO_ROOT, stdio: 'ignore' });
+  const venues = loadBaselineVenues();
+
+  const { relevant: proposals, resolvedCandidates } = await collectProposals(venues);
+  const grouped = routeCaseAmbiguous(groupProposals(proposals, Object.keys(venues)), venues);
+  const legacy = await collectLegacyProposals();
+  const { venues: patched, newKeys, incomplete } = computePatchedVenues(grouped.applied, venues);
+
+  // Incomplete proposals are not applied, so they must not also render as
+  // applied — drop them from the applied set before the index is built.
+  for (const entry of incomplete) {
+    grouped.applied.delete(entry.canonical);
+  }
+
+  // The committed copies end with a trailing newline; keep diffs clean.
+  fs.writeFileSync(VENUES_PATH, `${JSON.stringify(patched, null, 2)}\n`);
+  fs.writeFileSync(OPTIMISER_PATH, `${JSON.stringify(patched, null, 2)}\n`);
+  fs.writeFileSync(INDEX_PATH, buildBodyIndex(grouped, patched, { legacy, incomplete }));
+
+  console.log(
+    `applied: ${grouped.applied.size} venue(s), contested: ${grouped.contested.size}, ` +
+      `new keys: ${newKeys.length || 'none'}, incomplete: ${incomplete.length || 'none'}, ` +
+      `legacy carry-over: ${legacy.length}`,
+  );
+  for (const [canonical] of grouped.contested) {
+    console.error(`⚠ contested, not applied: ${canonical}`);
+  }
+  console.log(`review index written to ${INDEX_PATH}`);
+  return { venues, grouped, patched, newKeys, incomplete, legacy, resolvedCandidates };
+}
+
+function assertBatchFilesClean() {
+  const dirty = execFileSync(
+    'git',
+    ['status', '--porcelain', '--', VENUES_REL_PATH, OPTIMISER_PATH],
+    {
+      cwd: REPO_ROOT,
+      encoding: 'utf-8',
+    },
+  ).trim();
+  if (dirty !== '') {
+    throw new Error(
+      `uncommitted changes in batch data files — commit or stash them first:\n${dirty}`,
+    );
+  }
+}
+
+/**
+ * Idempotent label bootstrap: gh pr create --label fails after PR creation
+ * when the label is missing, orphaning the PR unlabeled. --force creates or
+ * refreshes without failing when it exists.
+ */
+function ensureLabels() {
+  execFileSync(
+    'gh',
+    [
+      'label',
+      'create',
+      ACTIVE_LABEL,
+      '--force',
+      '--color',
+      '84b6eb',
+      '--description',
+      'The currently open venue batch PR (intake target)',
+    ],
+    { cwd: REPO_ROOT, stdio: 'ignore' },
+  );
+  execFileSync(
+    'gh',
+    [
+      'label',
+      'create',
+      QUEUE_LABEL,
+      '--force',
+      '--color',
+      'fef2c0',
+      '--description',
+      'Tracking issue holding venue proposals while no batch PR is open',
+    ],
+    { cwd: REPO_ROOT, stdio: 'ignore' },
+  );
+}
+
+async function open() {
+  ensureLabels();
+  assertBatchFilesClean();
+  execFileSync('git', ['fetch', 'origin', 'master'], { cwd: REPO_ROOT, stdio: 'inherit' });
+
+  const originalBranch = execFileSync('git', ['rev-parse', '--abbrev-ref', 'HEAD'], {
+    cwd: REPO_ROOT,
+    encoding: 'utf-8',
+  }).trim();
+
+  try {
+    await openInner();
+  } finally {
+    // Best-effort: leave the maintainer back where they started.
+    try {
+      execFileSync('git', ['checkout', originalBranch], { cwd: REPO_ROOT, stdio: 'ignore' });
+    } catch {
+      console.error(`⚠ could not switch back to ${originalBranch}; you are on ${BATCH_BRANCH}`);
+    }
+  }
+}
+
+/**
+ * The active batch PR's head info: the PR may have been opened on a
+ * different branch by hand, and updates must go to the branch it watches —
+ * but only when that branch lives in this repo (see batchPrPushTarget).
+ */
+function activePrHead(prNumber) {
+  const json = execFileSync(
+    'gh',
+    ['pr', 'view', String(prNumber), '--json', 'headRefName,isCrossRepository,baseRefName'],
+    { cwd: REPO_ROOT, encoding: 'utf-8' },
+  ).trim();
+  const info = parsePrHeadInfo(json);
+  if (info === null || typeof info.headRefName !== 'string' || info.headRefName === '') {
+    throw new Error(`gh pr view #${prNumber} returned no usable head info`);
+  }
+  return info;
+}
+
+/**
+ * Marks resolved proposals by appending the resolution marker to their
+ * comments, so every later scan (refresh, carry-forward, the form's
+ * existing-proposal list) skips them. This is what makes resolution
+ * durable: once venues.json already carries a correction, the proposal can
+ * never resurface after a later correction supersedes it and silently
+ * revert that one. Failures warn and are retried on the next open.
+ *
+ * Each comment is re-fetched immediately before the PATCH and run through
+ * resolutionDecision: between scan and mark (minutes apart, across a push
+ * and a PR edit) the author may have edited the comment into a different
+ * proposal — that edit stays pending, never stamped resolved.
+ */
+async function markResolved(resolvedCandidates, venues) {
+  let failures = 0;
+  for (const { id } of resolvedCandidates) {
+    if (typeof id !== 'number') {
+      continue;
+    }
+    try {
+      const fresh = await gh(`/issues/comments/${id}`);
+      const decision = resolutionDecision(fresh, venues);
+      if (decision.action === 'skip') {
+        // Edited since the scan (or already marked / no longer a proposal):
+        // leave it pending.
+        continue;
+      }
+      await gh(`/issues/comments/${id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ body: `${decision.body}\n\n${PROPOSAL_RESOLVED_MARKER}` }),
+      });
+    } catch (err) {
+      failures += 1;
+      console.error(`⚠ could not mark comment ${id} resolved: ${err.message}`);
+    }
+  }
+  if (failures > 0) {
+    console.error(
+      `⚠ ${failures} resolution marker(s) failed; retried on the next open. ` +
+        "If this is a 403, GITHUB_TOKEN cannot edit other users' comments — " +
+        'the satisfied-filter still protects the data meanwhile.',
+    );
+  }
+}
+
+async function openInner() {
+  const active = await findActiveBatchPr();
+  // Update the active PR's own branch when one exists; otherwise use the
+  // fixed rollover branch. Fork PRs and master-targeting PRs are refused:
+  // force-pushing their names to origin would miss the PR or rewrite master.
+  let branch = BATCH_BRANCH;
+  if (active) {
+    const target = batchPrPushTarget(activePrHead(active.number));
+    if (!target.ok) {
+      throw new Error(`active batch PR #${active.number}: ${target.reason}`);
+    }
+    branch = target.branch;
+  }
+  execFileSync('git', ['checkout', '-B', branch, 'origin/master'], {
+    cwd: REPO_ROOT,
+    stdio: 'inherit',
+  });
+
+  const { venues: baseline, grouped, legacy, incomplete, resolvedCandidates } = await refresh();
+  execFileSync('git', ['add', VENUES_REL_PATH, OPTIMISER_REL_PATH], {
+    cwd: REPO_ROOT,
+    stdio: 'inherit',
+  });
+
+  // The batch commit must contain ONLY the two data files: unrelated staged
+  // changes (eg. left over from the maintainer's work) must never ride into
+  // the public batch branch.
+  const staged = execFileSync('git', ['diff', '--cached', '--name-only'], {
+    cwd: REPO_ROOT,
+    encoding: 'utf-8',
+  })
+    .trim()
+    .split('\n')
+    .filter(Boolean);
+  const unexpected = unexpectedStagedFiles(staged, [VENUES_REL_PATH, OPTIMISER_REL_PATH]);
+  if (unexpected.length > 0) {
+    throw new Error(
+      `refusing to continue: the index holds files other than the batch data files:\n${unexpected.join('\n')}`,
+    );
+  }
+  const hasStagedChanges = staged.length > 0;
+
+  // A review-only batch (nothing applicable, but contested / incomplete /
+  // legacy proposals to surface) still deserves a PR: its body is the review
+  // index. With literally nothing pending and no active PR, skip entirely.
+  const hasReviewContent = grouped.contested.size > 0 || incomplete.length > 0 || legacy.length > 0;
+  if (!hasStagedChanges && !active && !hasReviewContent) {
+    console.log('Nothing to batch and no active PR — nothing to open.');
+    await markResolved(resolvedCandidates, baseline);
+    return;
+  }
+
+  if (hasStagedChanges) {
+    execFileSync('git', ['commit', '-m', 'chore(venues): batch proposal changes'], {
+      cwd: REPO_ROOT,
+      stdio: 'inherit',
+    });
+  } else {
+    execFileSync('git', ['commit', '--allow-empty', '-m', 'chore(venues): batch review index'], {
+      cwd: REPO_ROOT,
+      stdio: 'inherit',
+    });
+    console.log('No data changes — opening a review-only batch.');
+  }
+  execFileSync('git', ['push', '--force', 'origin', branch], {
+    cwd: REPO_ROOT,
+    stdio: 'inherit',
+  });
+
+  if (active) {
+    // Always-one-active-batch-PR: refresh the open PR's body (the review
+    // index lives there, so it must not go stale) and note the refresh.
+    execFileSync('gh', ['pr', 'edit', String(active.number), '--body-file', INDEX_PATH], {
+      cwd: REPO_ROOT,
+      stdio: 'inherit',
+    });
+    await gh(`/issues/${active.number}/comments`, {
+      method: 'POST',
+      body: JSON.stringify({
+        body: `Batch refreshed from the latest proposals; see the updated review index.`,
+      }),
+    });
+    console.log(`Updated active batch PR #${active.number}`);
+  } else {
+    // gh prints progress on stderr and the PR URL on stdout. Print it
+    // immediately: a later failure (eg. a backlink comment) must not hide it.
+    const prUrl = execFileSync(
+      'gh',
+      [
+        'pr',
+        'create',
+        '--head',
+        branch,
+        '--base',
+        'master',
+        '--title',
+        `Venue batch ${new Date().toISOString().slice(0, 10)}`,
+        '--body-file',
+        INDEX_PATH,
+        '--label',
+        ACTIVE_LABEL,
+      ],
+      { cwd: REPO_ROOT, encoding: 'utf-8', stdio: ['inherit', 'pipe', 'inherit'] },
+    )
+      .trim()
+      .split('\n')
+      .filter(Boolean)
+      .pop();
+
+    if (!prUrl) {
+      throw new Error('gh pr create succeeded but printed no URL');
+    }
+    console.log(prUrl);
+
+    // Backlink: tell reporters on carried-over legacy issues where their
+    // correction went. Failures warn and continue — the PR exists either way.
+    let backlinkFailures = 0;
+    for (const entry of legacy) {
+      try {
+        await gh(`/issues/${entry.issueNumber}/comments`, {
+          method: 'POST',
+          body: JSON.stringify({
+            body: `Carried over to the next venue batch: ${prUrl} — a maintainer will verify against NUS sources before merge.`,
+          }),
+        });
+      } catch (err) {
+        backlinkFailures += 1;
+        console.error(`⚠ could not backlink #${entry.issueNumber}: ${err.message}`);
+      }
+    }
+    if (backlinkFailures > 0) {
+      console.error(`⚠ ${backlinkFailures} backlink(s) failed; the batch PR itself is fine`);
+    }
+  }
+
+  await markResolved(resolvedCandidates, baseline);
+}
+
+const mode = process.argv[2] ?? 'refresh';
+Promise.resolve(mode === 'open' ? open() : refresh()).catch((err) => {
+  console.error(err.message);
+  process.exit(1);
+});

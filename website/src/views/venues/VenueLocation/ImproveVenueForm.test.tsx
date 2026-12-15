@@ -26,10 +26,38 @@ function getInstructions(container: HTMLElement): Element {
 describe('ImproveVenueForm', () => {
   beforeEach(() => {
     vi.spyOn(axios, 'post').mockResolvedValue({} as never);
+    vi.spyOn(axios, 'get').mockResolvedValue({ data: { proposals: [] } } as never);
   });
 
   afterEach(() => {
     vi.restoreAllMocks();
+  });
+
+  it('lists existing proposals for the venue', async () => {
+    vi.spyOn(axios, 'get').mockResolvedValue({
+      data: {
+        proposals: [
+          { author: 'alice', patch: { floor: 3 }, url: 'https://github.com/x#issuecomment-1' },
+        ],
+      },
+    } as never);
+
+    render(<ImproveVenueForm venue="COM1-B108" />);
+
+    await waitFor(() => expect(screen.getByText(/@alice/)).toBeInTheDocument());
+    expect(screen.getByRole('link', { name: /@alice/ })).toHaveAttribute(
+      'href',
+      'https://github.com/x#issuecomment-1',
+    );
+  });
+
+  it('renders no proposal list when the fetch fails', async () => {
+    vi.spyOn(axios, 'get').mockRejectedValue(new Error('boom'));
+
+    const { container } = render(<ImproveVenueForm venue="COM1-B108" />);
+
+    await waitFor(() => expect(screen.queryByText(/Existing proposals/)).not.toBeInTheDocument());
+    expect(getForm(container)).toBeInTheDocument();
   });
 
   it('starts without a pin and asks the user to place one', () => {
@@ -77,12 +105,12 @@ describe('ImproveVenueForm', () => {
     );
 
     expect(axios.post).toHaveBeenCalledTimes(1);
+    // Only the fields the user actually changed are proposed: room typed,
+    // pin placed via the jump select; floor untouched (stays unproposed).
     expect(axios.post).toHaveBeenCalledWith(config.venueFeedbackApi, {
       venue: 'COM1-B108',
-      reporterEmail: '',
-      floor: 1,
-      latlng: CENTRAL_LIBRARY,
       room: 'Seminar Room 1',
+      latlng: CENTRAL_LIBRARY,
     });
   });
 
@@ -97,5 +125,44 @@ describe('ImproveVenueForm', () => {
     expect((screen.getByLabelText(/room name/i) as HTMLInputElement).value).toBe('Old Room');
     expect((screen.getByLabelText(/what floor/i) as HTMLInputElement).value).toBe('3');
     expect(getMarker(container)).toBeNull();
+  });
+
+  it('submits a partial correction (field change, no pin) for a known venue', async () => {
+    const { container } = render(
+      <ImproveVenueForm
+        venue="COM1-B108"
+        existingLocation={{ roomName: 'Old Room', floor: 3, location: { x: 103.774, y: 1.294 } }}
+      />,
+    );
+
+    // A field change alone counts as a correction — no pin required.
+    fireEvent.change(screen.getByLabelText(/room name/i), {
+      target: { value: 'New Room' },
+    });
+
+    fireEvent.submit(getForm(container));
+
+    await waitFor(() =>
+      expect(screen.getByText(/thank you for helping us improve nusmods/i)).toBeInTheDocument(),
+    );
+
+    expect(axios.post).toHaveBeenCalledTimes(1);
+    // The untouched floor (3) is NOT re-proposed — only the changed room.
+    expect(axios.post).toHaveBeenCalledWith(config.venueFeedbackApi, {
+      venue: 'COM1-B108',
+      room: 'New Room',
+    });
+  });
+
+  it('blocks submission when a known venue has no changes yet', () => {
+    const { container } = render(
+      <ImproveVenueForm
+        venue="COM1-B108"
+        existingLocation={{ roomName: 'Old Room', floor: 3, location: { x: 103.774, y: 1.294 } }}
+      />,
+    );
+
+    fireEvent.submit(getForm(container));
+    expect(axios.post).not.toHaveBeenCalled();
   });
 });
