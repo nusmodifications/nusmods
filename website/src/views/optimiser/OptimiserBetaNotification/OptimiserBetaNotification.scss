@@ -1,6 +1,5 @@
 @import '~styles/utils/modules-entry';
 
-
 .announcement {
   z-index: 1;
   display: flex;
@@ -62,7 +61,6 @@
   }
 }
 
-
 .actionButton {
   display: inline-flex;
   align-items: center;
@@ -76,7 +74,9 @@
   letter-spacing: 0.02em;
   color: #28a745;
   background: transparent;
-  transition: background 0.15s ease, color 0.15s ease;
+  transition:
+    background 0.15s ease,
+    color 0.15s ease;
   gap: 0.35rem;
 
   svg {
@@ -104,7 +104,6 @@
   height: 8rem;
   pointer-events: none;
 }
-
 
 .heading {
   letter-spacing: 0.1rem;

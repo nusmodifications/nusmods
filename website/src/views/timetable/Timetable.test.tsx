@@ -14,7 +14,9 @@ function renderTimetable(days: string[], highlightPeriod?: TimePeriod) {
 }
 
 function getDayNames(container: HTMLElement) {
-  return Array.from(container.querySelectorAll('.dayNameText')).map((element) => element.textContent);
+  return Array.from(container.querySelectorAll('.dayNameText')).map(
+    (element) => element.textContent,
+  );
 }
 
 describe('Timetable weekend columns', () => {
@@ -33,29 +35,13 @@ describe('Timetable weekend columns', () => {
   it('shows both weekend columns for Sunday lessons', () => {
     const { container } = renderTimetable(['Sunday']);
 
-    expect(getDayNames(container)).toEqual([
-      'Mon',
-      'Tue',
-      'Wed',
-      'Thu',
-      'Fri',
-      'Sat',
-      'Sun',
-    ]);
+    expect(getDayNames(container)).toEqual(['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']);
   });
 
   it('keeps Saturday and Sunday together when both have lessons', () => {
     const { container } = renderTimetable(['Saturday', 'Sunday']);
 
-    expect(getDayNames(container)).toEqual([
-      'Mon',
-      'Tue',
-      'Wed',
-      'Thu',
-      'Fri',
-      'Sat',
-      'Sun',
-    ]);
+    expect(getDayNames(container)).toEqual(['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']);
   });
 
   it('shows Sunday and Saturday for a Sunday highlight when there are no Sunday lessons', () => {
@@ -65,15 +51,7 @@ describe('Timetable weekend columns', () => {
       endTime: '1200',
     });
 
-    expect(getDayNames(container)).toEqual([
-      'Mon',
-      'Tue',
-      'Wed',
-      'Thu',
-      'Fri',
-      'Sat',
-      'Sun',
-    ]);
+    expect(getDayNames(container)).toEqual(['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']);
     const sunday = Array.from(container.querySelectorAll('.day')).find(
       (column) => column.querySelector('.dayNameText')?.textContent === 'Sun',
     );
@@ -87,8 +65,12 @@ describe('Timetable weekend columns', () => {
       endTime: '1200',
     });
     const dayColumns = Array.from(container.querySelectorAll('.day'));
-    const saturday = dayColumns.find((column) => column.querySelector('.dayNameText')?.textContent === 'Sat');
-    const sunday = dayColumns.find((column) => column.querySelector('.dayNameText')?.textContent === 'Sun');
+    const saturday = dayColumns.find(
+      (column) => column.querySelector('.dayNameText')?.textContent === 'Sat',
+    );
+    const sunday = dayColumns.find(
+      (column) => column.querySelector('.dayNameText')?.textContent === 'Sun',
+    );
 
     expect(saturday?.querySelector('.currentDay')).toBeNull();
     expect(saturday?.querySelector('.highlight')).toBeNull();
