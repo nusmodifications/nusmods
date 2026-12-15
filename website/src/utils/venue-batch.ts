@@ -345,8 +345,11 @@ export function withResolvedLedgerEntry(queueBody: string, entry: ResolvedLedger
     out.push(lines[i]);
   }
   if (!inserted) {
-    // No parseable ledger block exists: append the canonical one.
-    return `${out.join('\n').trimEnd()}\n\n${block.join('\n')}\n`;
+    // No parseable ledger block exists: append the canonical one. The body
+    // is preserved byte-for-byte — no trimming, because trailing whitespace
+    // (even an NBSP, which String.trimEnd() eats) is foreign content too;
+    // only orphan ledger marker lines were dropped above.
+    return `${out.join('\n')}\n\n${block.join('\n')}\n`;
   }
   return out.join('\n');
 }

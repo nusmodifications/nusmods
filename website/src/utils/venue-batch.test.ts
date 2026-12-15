@@ -665,6 +665,18 @@ describe('resolution ledger', () => {
     expect(parseResolvedLedger(body)).toEqual([{ id: 1, digest }]);
   });
 
+  it('preserves trailing whitespace byte-for-byte when appending', () => {
+    // Security re-verification LOW: the append fallback must not trim
+    // trailing whitespace from foreign content — String.trimEnd() eats an
+    // NBSP, so the fallback now appends without trimming.
+    const body = ['```json', '[1,2]', '```', '\u00a0'].join('\n');
+    const result = withResolvedLedgerEntry(body, { id: 1, digest: 'a'.repeat(64) });
+    expect(result).toContain('[1,2]');
+    expect(result).toContain('\u00a0');
+    expect(result.startsWith(body)).toBe(true);
+    expect(parseResolvedLedger(result)).toEqual([{ id: 1, digest: 'a'.repeat(64) }]);
+  });
+
   it('ignores bodies without a ledger', () => {
     expect(parseResolvedLedger('plain queue body')).toEqual([]);
     expect(parseResolvedLedger(undefined)).toEqual([]);
