@@ -44,7 +44,7 @@
       }
     },
     "no-lint-disable": {
-      "total": 118,
+      "total": 117,
       "files": {
         "export/src/makeModuleLessonMap.ts": 1,
         "packages/nusmoderator/src/academicCalendar.test.ts": 1,
@@ -53,7 +53,6 @@
         "scrapers/nus-v2/ecosystem.config.js": 1,
         "scrapers/nus-v2/src/tasks/TestApi.ts": 3,
         "website/api/nus/auth/login.ts": 2,
-        "website/scripts/apply-venue-updates.js": 1,
         "website/scripts/fix-venue-name.js": 2,
         "website/src/__mocks__/react-feather.tsx": 1,
         "website/src/actions/moduleBank-lru.ts": 1,
