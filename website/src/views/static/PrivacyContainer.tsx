@@ -33,9 +33,9 @@ const PrivacyContainer: React.FC = () => (
       </li>
       <li>
         <strong>No database of user data.</strong> There are no accounts or profiles. Your
-        timetables and planner live in your browser. The only data NUSMods&apos; servers receive is
-        what you explicitly send — described below — and cloud saves go to your own Google Drive,
-        never to our servers.
+        timetables and planner live in your browser. Some features send data when you use them, as
+        described below. Analytics also sends usage information automatically unless you opt out.
+        Cloud saves go to your own Google Drive, never to our servers.
       </li>
       <li>
         We don&apos;t sell your data. NUSMods itself doesn&apos;t show ads — the third-party Disqus
