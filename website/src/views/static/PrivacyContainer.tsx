@@ -17,8 +17,8 @@ const PrivacyContainer: React.FC = () => (
       NUSMods is a free timetable builder for NUS students. This page explains, in plain language,
       what data the app handles. The short version: NUSMods does not require an account and does not
       run a database of user data. Your work stays in your browser — the exceptions are features you
-      trigger yourself: sharing or exporting your timetable, reporting a course error, and an
-      optional Google Drive sync.
+      trigger yourself: sharing or exporting your timetable, running the optimiser, reporting a
+      course error or correcting a venue record, and an optional Google Drive sync.
     </p>
 
     <h3>What we don&apos;t collect</h3>
@@ -33,9 +33,9 @@ const PrivacyContainer: React.FC = () => (
       </li>
       <li>
         <strong>No database of user data.</strong> There are no accounts or profiles. Your
-        timetables and planner live in your browser; the only copies on servers are the ones you
-        explicitly create — shortened share links, course error reports, and cloud saves in your own
-        Google Drive.
+        timetables and planner live in your browser. The only data NUSMods&apos; servers receive is
+        what you explicitly send — described below — and cloud saves go to your own Google Drive,
+        never to our servers.
       </li>
       <li>
         We don&apos;t sell your data. NUSMods itself doesn&apos;t show ads — the third-party Disqus
@@ -75,9 +75,19 @@ const PrivacyContainer: React.FC = () => (
         back without storing it.
       </li>
       <li>
+        <strong>Running the optimiser</strong> sends your chosen modules, pinned lessons, free days
+        and time preferences to the NUSMods optimiser service, which computes a timetable
+        arrangement from them and sends it back.
+      </li>
+      <li>
         <strong>Reporting a course error</strong> sends the form — your name, school email,
         matriculation number, faculty, and message — to a NUSMods service that emails the relevant
         faculty or department and CCs you.
+      </li>
+      <li>
+        <strong>Improving a venue record</strong> sends your correction — the venue, room, floor and
+        map position, plus your email address if you choose to provide one — to NUSMods&apos; venue
+        feedback service.
       </li>
       <li>
         <strong>Google Drive sync</strong> saves data to your own Google Drive (see the next
