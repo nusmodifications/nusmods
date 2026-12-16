@@ -38,12 +38,12 @@ const PATCH_KEYS = new Set(['roomName', 'floor', 'location']);
 
 /**
  * True when `value` carries C0 controls (U+0000–U+001F), DEL (U+007F), or
- * the Unicode format characters that reorder or hide text: bidi controls
- * and embeds (U+200E, U+200F), line & paragraph separators (U+2028–U+202E),
- * and bidi isolates (U+2066–U+2069). Matching them is the point — proposal
- * text must not smuggle invisible or reordering characters into venue data.
- * An explicit code-point scan rather than a regex literal, so the
- * intentional control-character matching needs no lint suppression.
+ * the Unicode format characters that reorder or hide text: bidi marks
+ * (U+200E, U+200F), line & paragraph separators and bidi embeds
+ * (U+2028–U+202E), and bidi isolates (U+2066–U+2069). Matching them is the
+ * point — proposal text must not smuggle invisible or reordering characters
+ * into venue data. An explicit code-point scan rather than a regex literal,
+ * so the intentional control-character matching needs no lint suppression.
  */
 function hasControlOrBidiChars(value: string): boolean {
   for (const char of value) {
