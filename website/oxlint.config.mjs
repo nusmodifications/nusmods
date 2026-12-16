@@ -46,8 +46,8 @@ export default defineConfig({
     'no-undef': 'off',
     // Not in existing config
     '@typescript-eslint/no-empty-object-type': 'off',
-    // Not enforced in existing config
-    'import-x/no-namespace': 'off',
+    // Repo-wide standard: namespace (`import * as`) imports are banned
+    'import-x/no-namespace': 'error',
     // Scripts and webpack configs need console
     'no-console': 'off',
     // Match existing ESLint config (warn, not error)

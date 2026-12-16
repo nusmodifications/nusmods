@@ -1,6 +1,6 @@
 import { Store } from 'redux';
 
-import * as React from 'react';
+import React from 'react';
 import type { FC, PropsWithChildren } from 'react';
 import { BrowserRouter as Router } from 'react-router-dom';
 import { Provider } from 'react-redux';

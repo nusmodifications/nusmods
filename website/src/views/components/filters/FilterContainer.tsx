@@ -1,4 +1,4 @@
-import * as React from 'react';
+import React from 'react';
 import { PanelProps } from 'searchkit';
 
 import styles from './styles.scss';

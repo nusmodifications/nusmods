@@ -230,11 +230,10 @@ describe(calculateWeekRange, () => {
   });
 
   test('keeps Sunday as the weekday for date-ranged classes', () => {
-    const event = calculateWeekRange(
-      rawLesson({ day: 'Sunday' }),
-      4,
-      { start: '2016-08-08', end: '2016-08-28' },
-    );
+    const event = calculateWeekRange(rawLesson({ day: 'Sunday' }), 4, {
+      start: '2016-08-08',
+      end: '2016-08-28',
+    });
     const repeating = event.repeating as ICalRepeatingOptions;
 
     expect(repeating.byDay).toEqual(['SU']);

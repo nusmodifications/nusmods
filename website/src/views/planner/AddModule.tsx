@@ -1,4 +1,4 @@
-import * as React from 'react';
+import React from 'react';
 import classnames from 'classnames';
 import { map } from 'lodash-es';
 import { X as Close, Plus } from 'react-feather';

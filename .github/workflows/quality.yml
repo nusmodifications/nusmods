@@ -1,0 +1,32 @@
+name: Quality gate
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  quality:
+    name: No new quality violations
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - name: Quality check
+        run: node quality/scan.mjs --check
+      - name: Baseline integrity
+        run: |
+          node quality/scan.mjs --update --force
+          git diff --exit-code -- quality/baseline.json || {
+            echo "::error file=quality/baseline.json::quality/baseline.json does not match the current scan — it was hand-edited, is stale, or the PR is missing 'pnpm quality:update'. Regenerate with 'pnpm quality:update' (add --force only for a deliberate, justified increase) and commit the result."
+            exit 1
+          }

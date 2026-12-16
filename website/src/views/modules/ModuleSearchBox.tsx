@@ -1,4 +1,4 @@
-import * as React from 'react';
+import React from 'react';
 import SearchkitSearchBox from 'views/components/SearchkitSearchBox';
 
 type Props = {

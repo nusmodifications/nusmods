@@ -1,5 +1,5 @@
 import path from 'node:path';
-import * as fs from 'fs-extra';
+import { readJSONSync } from 'fs-extra';
 import { ClientOptions } from '@elastic/elasticsearch';
 import { scraperPeriod } from 'nusmods-academic-calendar';
 
@@ -32,7 +32,7 @@ export type Config = Readonly<{
   ttApiKey: string;
 }>;
 
-const env = fs.readJSONSync(path.join(__dirname, '../env.json'));
+const env = readJSONSync(path.join(__dirname, '../env.json'));
 
 if (!env.baseUrl || !env.ttApiKey || !env.courseApiKey || !env.acadApiKey || !env.acadAppKey) {
   throw new Error(

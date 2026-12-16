@@ -1,5 +1,5 @@
 import path from 'node:path';
-import * as fs from 'fs-extra';
+import { readJSON, readdir } from 'fs-extra';
 import config from '../../config';
 
 export default class V1DataReader {
@@ -15,7 +15,7 @@ export default class V1DataReader {
 
   async listModules() {
     const dir = this.basePath();
-    const files = await fs.readdir(dir);
+    const files = await readdir(dir);
     return files
       .map((file) => path.parse(file).name)
       .filter((name) => name.match(/[A-Z]{2,3}[0-9]{4}[A-Z]{0,3}/));
@@ -23,6 +23,6 @@ export default class V1DataReader {
 
   async getModule(moduleCode: string) {
     const filepath = path.join(this.basePath(), `${moduleCode}.json`);
-    return fs.readJSON(filepath);
+    return readJSON(filepath);
   }
 }
