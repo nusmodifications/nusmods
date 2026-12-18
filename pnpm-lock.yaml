@@ -42,7 +42,7 @@ catalogs:
 
 overrides:
   cheerio: 1.0.0-rc.12
-  '@types/node': 22.19.19
+  '@types/node': 26.6.12
 
 importers:
 
@@ -116,11 +116,11 @@ importers:
         specifier: 'catalog:'
         version: 1.0.1(@typescript-eslint/eslint-plugin@5.62.0(@typescript-eslint/parser@5.62.0(eslint@8.57.1)(typescript@5.9.3))(eslint@8.57.1)(typescript@5.9.3))(eslint@8.57.1)(oxlint@1.55.0)(typescript@5.9.3)
       '@types/fs-extra':
-        specifier: 9.0.13
-        version: 9.0.13
+        specifier: 11.0.4
+        version: 11.0.4
       '@types/koa':
-        specifier: 2.15.2
-        version: 2.15.2
+        specifier: 3.0.6
+        version: 3.0.6
       '@types/koa-router':
         specifier: 7.4.9
         version: 7.4.9
@@ -128,14 +128,14 @@ importers:
         specifier: ^4.0.4
         version: 4.0.4
       '@types/koa-views':
-        specifier: 2.0.4
-        version: 2.0.4
+        specifier: 7.0.0
+        version: 7.0.0(ejs@3.1.10)(lodash@4.18.1)(pug@3.0.4)
       '@types/lodash':
         specifier: 4.17.25
         version: 4.17.25
       '@types/node':
-        specifier: 22.19.19
-        version: 22.19.19
+        specifier: 26.6.12
+        version: 26.6.12
       '@types/pug':
         specifier: 2.0.10
         version: 2.0.10
@@ -186,8 +186,8 @@ importers:
         specifier: 'catalog:'
         version: 1.0.1(@typescript-eslint/eslint-plugin@5.62.0(@typescript-eslint/parser@5.62.0(eslint@8.57.1)(typescript@5.9.3))(eslint@8.57.1)(typescript@5.9.3))(eslint@8.57.1)(oxlint@1.55.0)(typescript@5.9.3)
       '@types/node':
-        specifier: 22.19.19
-        version: 22.19.19
+        specifier: 26.6.12
+        version: 26.6.12
       '@vercel/node':
         specifier: ^5.8.22
         version: 5.10.2(rollup@4.66.0)
@@ -214,7 +214,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: 'catalog:'
-        version: 4.1.0(@edge-runtime/vm@3.2.0)(@types/node@22.19.19)(jsdom@24.1.3)(vite@7.3.1(@types/node@22.19.19)(jiti@1.21.7)(sass@1.83.1)(terser@5.46.0)(tsx@4.23.15)(yaml@2.8.2))
+        version: 4.1.0(@edge-runtime/vm@3.2.0)(@types/node@26.6.12)(jsdom@24.1.3)(vite@7.3.1(@types/node@26.6.12)(jiti@1.21.7)(sass@1.83.1)(terser@5.46.0)(tsx@4.23.15)(yaml@2.8.2))
 
   packages/browserslist-config-nusmods:
     devDependencies:
@@ -245,7 +245,7 @@ importers:
         version: 1.0.1(@typescript-eslint/eslint-plugin@5.62.0(@typescript-eslint/parser@5.62.0(eslint@8.57.1)(typescript@5.9.3))(eslint@8.57.1)(typescript@5.9.3))(eslint@8.57.1)(oxlint@1.55.0)(typescript@5.9.3)
       '@vitest/coverage-v8':
         specifier: 'catalog:'
-        version: 4.1.11(vitest@4.1.0(@edge-runtime/vm@3.2.0)(@types/node@22.19.19)(jsdom@24.1.3)(vite@7.3.1(@types/node@22.19.19)(jiti@1.21.7)(sass@1.83.1)(terser@5.46.0)(tsx@4.23.15)(yaml@2.8.2)))
+        version: 4.1.11(vitest@4.1.0(@edge-runtime/vm@3.2.0)(@types/node@26.6.12)(jsdom@24.1.3)(vite@7.3.1(@types/node@26.6.12)(jiti@1.21.7)(sass@1.83.1)(terser@5.46.0)(tsx@4.23.15)(yaml@2.8.2)))
       documentation:
         specifier: 14.0.3
         version: 14.0.3
@@ -260,7 +260,7 @@ importers:
         version: 4.4.1(@typescript-eslint/eslint-plugin@5.62.0(@typescript-eslint/parser@5.62.0(eslint@8.57.1)(typescript@5.9.3))(eslint@8.57.1)(typescript@5.9.3))(eslint@8.57.1)
       microbundle:
         specifier: 0.15.1
-        version: 0.15.1(@types/babel__core@7.20.5)(ts-node@10.9.2(@types/node@22.19.19)(typescript@5.9.3))
+        version: 0.15.1(@types/babel__core@7.20.5)(ts-node@10.9.2(@types/node@26.6.12)(typescript@5.9.3))
       oxlint:
         specifier: 'catalog:'
         version: 1.55.0
@@ -272,13 +272,13 @@ importers:
         version: 5.9.3
       vitest:
         specifier: 'catalog:'
-        version: 4.1.0(@edge-runtime/vm@3.2.0)(@types/node@22.19.19)(jsdom@24.1.3)(vite@7.3.1(@types/node@22.19.19)(jiti@1.21.7)(sass@1.83.1)(terser@5.46.0)(tsx@4.23.15)(yaml@2.8.2))
+        version: 4.1.0(@edge-runtime/vm@3.2.0)(@types/node@26.6.12)(jsdom@24.1.3)(vite@7.3.1(@types/node@26.6.12)(jiti@1.21.7)(sass@1.83.1)(terser@5.46.0)(tsx@4.23.15)(yaml@2.8.2))
 
   packages/nusmods-academic-calendar:
     devDependencies:
       vitest:
         specifier: 'catalog:'
-        version: 4.1.0(@edge-runtime/vm@3.2.0)(@types/node@22.19.19)(jsdom@24.1.3)(vite@7.3.1(@types/node@22.19.19)(jiti@1.21.7)(sass@1.83.1)(terser@5.46.0)(tsx@4.23.15)(yaml@2.8.2))
+        version: 4.1.0(@edge-runtime/vm@3.2.0)(@types/node@26.6.12)(jsdom@24.1.3)(vite@7.3.1(@types/node@26.6.12)(jiti@1.21.7)(sass@1.83.1)(terser@5.46.0)(tsx@4.23.15)(yaml@2.8.2))
 
   scrapers/cpex-scraper:
     dependencies:
@@ -293,11 +293,11 @@ importers:
         specifier: 'catalog:'
         version: 1.0.1(@typescript-eslint/eslint-plugin@5.62.0(@typescript-eslint/parser@5.62.0(eslint@8.57.1)(typescript@5.9.3))(eslint@8.57.1)(typescript@5.9.3))(eslint@8.57.1)(oxlint@1.55.0)(typescript@5.9.3)
       '@types/node':
-        specifier: 22.19.19
-        version: 22.19.19
+        specifier: 26.6.12
+        version: 26.6.12
       '@vitest/coverage-v8':
         specifier: 'catalog:'
-        version: 4.1.11(vitest@4.1.0(@edge-runtime/vm@3.2.0)(@types/node@22.19.19)(jsdom@24.1.3)(vite@7.3.1(@types/node@22.19.19)(jiti@1.21.7)(sass@1.83.1)(terser@5.46.0)(tsx@4.23.15)(yaml@2.8.2)))
+        version: 4.1.11(vitest@4.1.0(@edge-runtime/vm@3.2.0)(@types/node@26.6.12)(jsdom@24.1.3)(vite@7.3.1(@types/node@26.6.12)(jiti@1.21.7)(sass@1.83.1)(terser@5.46.0)(tsx@4.23.15)(yaml@2.8.2)))
       eslint-plugin-no-only-tests:
         specifier: 'catalog:'
         version: 3.3.0
@@ -315,7 +315,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: 'catalog:'
-        version: 4.1.0(@edge-runtime/vm@3.2.0)(@types/node@22.19.19)(jsdom@24.1.3)(vite@7.3.1(@types/node@22.19.19)(jiti@1.21.7)(sass@1.83.1)(terser@5.46.0)(tsx@4.23.15)(yaml@2.8.2))
+        version: 4.1.0(@edge-runtime/vm@3.2.0)(@types/node@26.6.12)(jsdom@24.1.3)(vite@7.3.1(@types/node@26.6.12)(jiti@1.21.7)(sass@1.83.1)(terser@5.46.0)(tsx@4.23.15)(yaml@2.8.2))
 
   scrapers/nus-v2:
     dependencies:
@@ -387,8 +387,8 @@ importers:
         specifier: 1.0.5
         version: 1.0.5
       '@types/fs-extra':
-        specifier: 9.0.13
-        version: 9.0.13
+        specifier: 11.0.4
+        version: 11.0.4
       '@types/he':
         specifier: 1.2.3
         version: 1.2.3
@@ -399,8 +399,8 @@ importers:
         specifier: 4.13.4
         version: 4.13.4
       '@types/node':
-        specifier: 22.19.19
-        version: 22.19.19
+        specifier: 26.6.12
+        version: 26.6.12
       '@types/oboe':
         specifier: 2.1.4
         version: 2.1.4
@@ -415,7 +415,7 @@ importers:
         version: 17.0.35
       '@vitest/coverage-v8':
         specifier: 'catalog:'
-        version: 4.1.11(vitest@4.1.0(@edge-runtime/vm@3.2.0)(@types/node@22.19.19)(jsdom@24.1.3)(vite@7.3.1(@types/node@22.19.19)(jiti@1.21.7)(sass@1.83.1)(terser@5.46.0)(tsx@4.23.15)(yaml@2.8.2)))
+        version: 4.1.11(vitest@4.1.0(@edge-runtime/vm@3.2.0)(@types/node@26.6.12)(jsdom@24.1.3)(vite@7.3.1(@types/node@26.6.12)(jiti@1.21.7)(sass@1.83.1)(terser@5.46.0)(tsx@4.23.15)(yaml@2.8.2)))
       antlr4ts-cli:
         specifier: ^0.5.0-alpha.4
         version: 0.5.0-alpha.4
@@ -442,13 +442,13 @@ importers:
         version: 4.19.1
       ts-node:
         specifier: 10.9.2
-        version: 10.9.2(@types/node@22.19.19)(typescript@5.9.3)
+        version: 10.9.2(@types/node@26.6.12)(typescript@5.9.3)
       typescript:
         specifier: 'catalog:'
         version: 5.9.3
       vitest:
         specifier: 'catalog:'
-        version: 4.1.0(@edge-runtime/vm@3.2.0)(@types/node@22.19.19)(jsdom@24.1.3)(vite@7.3.1(@types/node@22.19.19)(jiti@1.21.7)(sass@1.83.1)(terser@5.46.0)(tsx@4.23.15)(yaml@2.8.2))
+        version: 4.1.0(@edge-runtime/vm@3.2.0)(@types/node@26.6.12)(jsdom@24.1.3)(vite@7.3.1(@types/node@26.6.12)(jiti@1.21.7)(sass@1.83.1)(terser@5.46.0)(tsx@4.23.15)(yaml@2.8.2))
 
   website:
     dependencies:
@@ -508,7 +508,7 @@ importers:
         version: 4.10.1
       ical-generator:
         specifier: 11.0.0
-        version: 11.0.0(@types/node@22.19.19)(moment@2.30.1)
+        version: 11.0.0(@types/node@26.6.12)(moment@2.30.1)
       immer:
         specifier: 10.1.1
         version: 10.1.1
@@ -679,14 +679,14 @@ importers:
         specifier: 14.6.7
         version: 14.6.7(@testing-library/dom@10.4.2)
       '@types/body-scroll-lock':
-        specifier: 2.6.2
-        version: 2.6.2
+        specifier: 3.1.2
+        version: 3.1.2
       '@types/enzyme':
         specifier: 3.10.19
         version: 3.10.19
       '@types/history':
-        specifier: 4.7.11
-        version: 4.7.11
+        specifier: 5.0.0
+        version: 5.0.0
       '@types/json2mq':
         specifier: 0.2.2
         version: 0.2.2
@@ -718,8 +718,8 @@ importers:
         specifier: 6.1.11
         version: 6.1.11
       '@types/react-kawaii':
-        specifier: 0.17.3
-        version: 0.17.3
+        specifier: 1.3.0
+        version: 1.3.0(react@18.3.1)
       '@types/react-loadable':
         specifier: 5.5.11
         version: 5.5.11
@@ -752,7 +752,7 @@ importers:
         version: 1.15.4
       '@vitest/coverage-v8':
         specifier: 'catalog:'
-        version: 4.1.11(vitest@4.1.0(@edge-runtime/vm@3.2.0)(@types/node@22.19.19)(jsdom@24.1.3)(vite@7.3.1(@types/node@22.19.19)(jiti@1.21.7)(sass@1.83.1)(terser@5.46.0)(tsx@4.23.15)(yaml@2.8.2)))
+        version: 4.1.11(vitest@4.1.0(@edge-runtime/vm@3.2.0)(@types/node@26.6.12)(jsdom@24.1.3)(vite@7.3.1(@types/node@26.6.12)(jiti@1.21.7)(sass@1.83.1)(terser@5.46.0)(tsx@4.23.15)(yaml@2.8.2)))
       babel-loader:
         specifier: 9.2.1
         version: 9.2.1(@babel/core@7.29.7)(webpack@5.104.1)
@@ -872,10 +872,10 @@ importers:
         version: 4.1.1(webpack@5.104.1)
       vite-tsconfig-paths:
         specifier: ^5.1.4
-        version: 5.1.4(typescript@5.9.3)(vite@7.3.1(@types/node@22.19.19)(jiti@1.21.7)(sass@1.83.1)(terser@5.46.0)(tsx@4.23.15)(yaml@2.8.2))
+        version: 5.1.4(typescript@5.9.3)(vite@7.3.1(@types/node@26.6.12)(jiti@1.21.7)(sass@1.83.1)(terser@5.46.0)(tsx@4.23.15)(yaml@2.8.2))
       vitest:
         specifier: 'catalog:'
-        version: 4.1.0(@edge-runtime/vm@3.2.0)(@types/node@22.19.19)(jsdom@24.1.3)(vite@7.3.1(@types/node@22.19.19)(jiti@1.21.7)(sass@1.83.1)(terser@5.46.0)(tsx@4.23.15)(yaml@2.8.2))
+        version: 4.1.0(@edge-runtime/vm@3.2.0)(@types/node@26.6.12)(jsdom@24.1.3)(vite@7.3.1(@types/node@26.6.12)(jiti@1.21.7)(sass@1.83.1)(terser@5.46.0)(tsx@4.23.15)(yaml@2.8.2))
       webpack:
         specifier: 5.104.1
         version: 5.104.1(webpack-cli@5.1.4)
@@ -3962,8 +3962,8 @@ packages:
   '@types/body-parser@1.19.6':
     resolution: {integrity: sha512-HLFeCYgz89uk22N5Qg3dvGvsv46B8GLvKKo1zKG4NybA8U2DiEO3w9lqGg29t/tfLRJpJ6iQxnVw4OnB7MoM9g==}
 
-  '@types/body-scroll-lock@2.6.2':
-    resolution: {integrity: sha512-PhoQPbwPYspXqf7lkwtF7aJzAwL88t+9E/e0b2X84tlHpU8ZuS9UNnLtkT0XhyZJYHpET5qRfIdZ0HBIxuc7HQ==}
+  '@types/body-scroll-lock@3.1.2':
+    resolution: {integrity: sha512-ELhtuphE/YbhEcpBf/rIV9Tl3/O0A0gpCVD+oYFSS8bWstHFJUgA4nNw1ZakVlRC38XaQEIsBogUZKWIPBvpfQ==}
 
   '@types/bonjour@3.5.13':
     resolution: {integrity: sha512-z9fJ5Im06zvUL548KvYNecEVlA7cVDkGUi6kZusb04mpyEFKCIZJvloCcmpmLaIahDpOQGHaHmG6imtPMmPXGQ==}
@@ -3985,9 +3985,6 @@ packages:
 
   '@types/connect@3.4.38':
     resolution: {integrity: sha512-K6uROf1LD88uDQqJCktA4yzL1YYAK6NgfsI0v/mTgyPKWsX1CnJ0XPSDhViejru1GcRkLWb8RlzFYJRqGUbaug==}
-
-  '@types/content-disposition@0.5.9':
-    resolution: {integrity: sha512-8uYXI3Gw35MhiVYhG3s295oihrxRyytcRHjSjqnqZVDDy/xcGBRny7+Xj1Wgfhv5QzRtN2hB2dVRBUX9XW3UcQ==}
 
   '@types/cookies@0.9.2':
     resolution: {integrity: sha512-1AvkDdZM2dbyFybL4fxpuNCaWyv//0AwsuUk2DWeXyM1/5ZKm6W3z6mQi24RZ4l2ucY+bkSHzbDVpySqPGuV8A==}
@@ -4034,8 +4031,8 @@ packages:
   '@types/extend@3.0.4':
     resolution: {integrity: sha512-ArMouDUTJEz1SQRpFsT2rIw7DeqICFv5aaVzLSIYMYQSLcwcGOfT3VyglQs/p7K3F7fT4zxr0NWxYZIdifD6dA==}
 
-  '@types/fs-extra@9.0.13':
-    resolution: {integrity: sha512-nEnwB++1u5lVDM2UI4c1+5R+FYaKfaAzS4OococimjVm3nQw3TuzH5UNsocrcTBbhnerblyHj4A49qXbIiZdpA==}
+  '@types/fs-extra@11.0.4':
+    resolution: {integrity: sha512-yTbItCNreRooED33qjunPthRcSjERP1r4MqCZc7wv0u2sUkzTFp45tgUfS5+r7FrZPdmCCNflLhVSP/o+SemsQ==}
 
   '@types/geojson@7946.0.16':
     resolution: {integrity: sha512-6C8nqWur3j98U6+lXDfTUWIfgvZU+EumvpHKcYjujKH7woYyLj2sUmff0tRhrqM7BohUw7Pz3ZB1jj2gW9Fvmg==}
@@ -4048,6 +4045,10 @@ packages:
 
   '@types/history@4.7.11':
     resolution: {integrity: sha512-qjDJRrmvBMiTx+jyLxvLfJU7UznFuokDv4f3WRuriHKERccVpFU+8XMQUAbDzoiJCsmexxRExQeMwwCdamSKDA==}
+
+  '@types/history@5.0.0':
+    resolution: {integrity: sha512-hy8b7Y1J8OGe6LbAjj3xniQrj3v6lsivCcrmf4TzSgPzLkhIeKgc5IZnT7ReIqmEuodjfO8EYAuoFvIrHi/+jQ==}
+    deprecated: This is a stub types definition. history provides its own type definitions, so you do not need this installed.
 
   '@types/hoist-non-react-statics@3.3.7':
     resolution: {integrity: sha512-PQTyIulDkIDro8P+IHbKCsw7U2xxBYflVzW/FgWdCAePD9xGSidgA76/GeJ6lBKoblyhf9pBY763gbrN+1dI8g==}
@@ -4072,6 +4073,9 @@ packages:
   '@types/json2mq@0.2.2':
     resolution: {integrity: sha512-JqJOjbozVUnL8yP1b3Mmn+P8QBcp67hZfgf+zZmrIatxWUlll/HQRaG7mCD57uni0mVAUTpdPe6nGuNXcl9Yrg==}
 
+  '@types/jsonfile@6.1.4':
+    resolution: {integrity: sha512-D5qGUYwjvnNNextdU59/+fI+spnwtTFmyQP0h+PfIOSkNfpU6AOICUOkm4i0OnSk+NyjdPJrxCDro0sJsWlRpQ==}
+
   '@types/keygrip@1.0.6':
     resolution: {integrity: sha512-lZuNAY9xeJt7Bx4t4dx0rYCDqGPW8RXhQZK1td7d4H6E9zYbLoOtjBvfwdTKpsyxQI/2jv+armjX/RW+ZNpXOQ==}
 
@@ -4087,11 +4091,12 @@ packages:
   '@types/koa-static@4.0.4':
     resolution: {integrity: sha512-j1AUzzl7eJYEk9g01hNTlhmipFh8RFbOQmaMNLvLcNNAkPw0bdTs3XTa3V045XFlrWN0QYnblbDJv2RzawTn6A==}
 
-  '@types/koa-views@2.0.4':
-    resolution: {integrity: sha512-aGFBVLiPC7FkXTqHLhnmjKhx3COV+GeJHO9OkLX/p/iAQTgDB5bbnsddx3XgrS6aACWyxR3BpQJVDdSqCNY1lw==}
+  '@types/koa-views@7.0.0':
+    resolution: {integrity: sha512-AB/NB+oFHcLOZJYFv3bG5Af8YbwYCD9/zK0WcKALsbjI/FRKrcXTUTC64RebDrkyOkBm3bpCgpGndhAH/3YQ2Q==}
+    deprecated: This is a stub types definition. koa-views provides its own type definitions, so you do not need this installed.
 
-  '@types/koa@2.15.2':
-    resolution: {integrity: sha512-CB+iyjjh1uS5N6/CKwXvw0qA7USMS2WVc4Tjf660yCjhdvqzNr8gdFcIawB41zGGptOQ+d1fnpaQWIIUXYxR3w==}
+  '@types/koa@3.0.6':
+    resolution: {integrity: sha512-DE+pHreOjYRFbEFpbZ0uWADh2EW6j0iKJzCTvnuGMouq6LX4fUL5nXp5gUqkAAG0yZBLE/uNN06Gpip2dwjPrw==}
 
   '@types/leaflet@1.9.22':
     resolution: {integrity: sha512-h3lhECYEKDasG7LFHu+GiHqAvsgLuQvlJvVZzJDGONo3sEL+wUOqSFLnwkZlK0qVxnxbuGFW8iBlJNYs5wgndA==}
@@ -4123,8 +4128,8 @@ packages:
   '@types/no-scroll@2.1.2':
     resolution: {integrity: sha512-9q36YMq0gcwsx/2T8BTObZ4Wtr7vN3eOeepZI36bPCOkwEDh4RBzyTUrvDaKADu6luXpr5h5F7G2ss4gECAF4A==}
 
-  '@types/node@22.19.19':
-    resolution: {integrity: sha512-dyh/xO2Fh5bYrfWaaqGrRQQGkNdmYw6AmaAUvYeUMNTWQtvb796ikLdmTchRmOlOiIJ1TDXfWgVx1QkUlQ6Hew==}
+  '@types/node@26.6.12':
+    resolution: {integrity: sha512-h66s0eBOU3ft10iH445vz5xkINr7pxStqYUwrKDsTPlSFX8cpr95NvPL7//EXRZSWHAS5lhQMp+sRWO5a3teXg==}
 
   '@types/normalize-package-data@2.4.4':
     resolution: {integrity: sha512-37i+OaWTh9qeK4LSHPsyRC7NahnGotNuZvjLSgcPzblpHB3rrCJxAOgI5gCdKm7coonsaX1Of0ILiTcnZjbfxA==}
@@ -4170,8 +4175,9 @@ packages:
   '@types/react-helmet@6.1.11':
     resolution: {integrity: sha512-0QcdGLddTERotCXo3VFlUSWO3ztraw8nZ6e3zJSgG7apwV5xt+pJUS8ewPBqT4NYB1optGLprNQzFleIY84u/g==}
 
-  '@types/react-kawaii@0.17.3':
-    resolution: {integrity: sha512-Wt+8x8oKbJN0n4pFcIT0Tgu/MocDUp0D8RbDq4CcQPXVypWghA5EhGoHX+ugjl5axpOHk1WVOdymgpPH4uiXQA==}
+  '@types/react-kawaii@1.3.0':
+    resolution: {integrity: sha512-lbG8UVES82hcbVKHYmn8yUwpHhUMsb1YbaZEH9iqt65YZpekjEdvsMlgauX7++mBpbiR859uEV+lHJHkxzSzzA==}
+    deprecated: This is a stub types definition. react-kawaii provides its own type definitions, so you do not need this installed.
 
   '@types/react-loadable@5.5.11':
     resolution: {integrity: sha512-/tq2IJ853MoIFRBmqVOxnGsRRjER5TmEKzsZtaAkiXAWoDeKgR/QNOT1vd9k0p9h/F616X21cpNh3hu4RutzRQ==}
@@ -11099,7 +11105,7 @@ packages:
     peerDependencies:
       '@swc/core': '>=1.2.50'
       '@swc/wasm': '>=1.2.50'
-      '@types/node': 22.19.19
+      '@types/node': 26.6.12
       typescript: '>=2.7'
     peerDependenciesMeta:
       '@swc/core':
@@ -11252,8 +11258,8 @@ packages:
   undefsafe@2.0.5:
     resolution: {integrity: sha512-WxONCrssBM8TSPRqN5EmsjVrsv4A8X12J4ArBiiayv3DyyG3ZlIg6yysuuSYdZsVz3TKcTg2fd//Ujd4CHV1iA==}
 
-  undici-types@6.21.0:
-    resolution: {integrity: sha512-iwDZqg0QAGrg9Rav5H4n0M64c3mkR59cJ6wQp+7C4nI0gsmExaedaYLNO44eT4AtBBwjbTiGPMlt2Md0T9H9JQ==}
+  undici-types@8.9.0:
+    resolution: {integrity: sha512-KTDyRTYX8sWmKXAikPHHSyc63CRPETMctyjKFupcC6OBLXT3xsN0e9aF7m+mIXutFWpUXuedtowG7iLOzp0kQg==}
 
   undici@5.28.4:
     resolution: {integrity: sha512-72RFADWFqKmUb2hmmvNODKL3p9hcB6Gt2DOQMis1SEBaV6a4MH8soBvzg+95CYhCKPFedut2JY9bMfrDl9D23g==}
@@ -11490,7 +11496,7 @@ packages:
     engines: {node: ^20.19.0 || >=22.12.0}
     hasBin: true
     peerDependencies:
-      '@types/node': 22.19.19
+      '@types/node': 26.6.12
       jiti: '>=1.21.0'
       less: ^4.0.0
       lightningcss: ^1.21.0
@@ -11532,7 +11538,7 @@ packages:
     peerDependencies:
       '@edge-runtime/vm': '*'
       '@opentelemetry/api': ^1.9.0
-      '@types/node': 22.19.19
+      '@types/node': 26.6.12
       '@vitest/browser-playwright': 4.1.0
       '@vitest/browser-preview': 4.1.0
       '@vitest/browser-webdriverio': 4.1.0
@@ -15179,7 +15185,7 @@ snapshots:
 
   '@types/accepts@1.3.7':
     dependencies:
-      '@types/node': 22.19.19
+      '@types/node': 26.6.12
 
   '@types/aria-query@5.0.4': {}
 
@@ -15211,17 +15217,17 @@ snapshots:
   '@types/body-parser@1.19.6':
     dependencies:
       '@types/connect': 3.4.38
-      '@types/node': 22.19.19
+      '@types/node': 26.6.12
 
-  '@types/body-scroll-lock@2.6.2': {}
+  '@types/body-scroll-lock@3.1.2': {}
 
   '@types/bonjour@3.5.13':
     dependencies:
-      '@types/node': 22.19.19
+      '@types/node': 26.6.12
 
   '@types/bunyan@1.8.11':
     dependencies:
-      '@types/node': 22.19.19
+      '@types/node': 26.6.12
 
   '@types/chai@4.3.20': {}
 
@@ -15232,25 +15238,23 @@ snapshots:
 
   '@types/cheerio@0.22.35':
     dependencies:
-      '@types/node': 22.19.19
+      '@types/node': 26.6.12
 
   '@types/connect-history-api-fallback@1.5.4':
     dependencies:
       '@types/express-serve-static-core': 5.1.1
-      '@types/node': 22.19.19
+      '@types/node': 26.6.12
 
   '@types/connect@3.4.38':
     dependencies:
-      '@types/node': 22.19.19
-
-  '@types/content-disposition@0.5.9': {}
+      '@types/node': 26.6.12
 
   '@types/cookies@0.9.2':
     dependencies:
       '@types/connect': 3.4.38
       '@types/express': 5.0.6
       '@types/keygrip': 1.0.6
-      '@types/node': 22.19.19
+      '@types/node': 26.6.12
 
   '@types/debug@4.1.12':
     dependencies:
@@ -15283,14 +15287,14 @@ snapshots:
 
   '@types/express-serve-static-core@4.19.8':
     dependencies:
-      '@types/node': 22.19.19
+      '@types/node': 26.6.12
       '@types/qs': 6.14.0
       '@types/range-parser': 1.2.7
       '@types/send': 1.2.1
 
   '@types/express-serve-static-core@5.1.1':
     dependencies:
-      '@types/node': 22.19.19
+      '@types/node': 26.6.12
       '@types/qs': 6.14.0
       '@types/range-parser': 1.2.7
       '@types/send': 1.2.1
@@ -15310,9 +15314,10 @@ snapshots:
 
   '@types/extend@3.0.4': {}
 
-  '@types/fs-extra@9.0.13':
+  '@types/fs-extra@11.0.4':
     dependencies:
-      '@types/node': 22.19.19
+      '@types/jsonfile': 6.1.4
+      '@types/node': 26.6.12
 
   '@types/geojson@7946.0.16': {}
 
@@ -15323,6 +15328,10 @@ snapshots:
   '@types/he@1.2.3': {}
 
   '@types/history@4.7.11': {}
+
+  '@types/history@5.0.0':
+    dependencies:
+      history: 4.10.1
 
   '@types/hoist-non-react-statics@3.3.7(@types/react@18.3.31)':
     dependencies:
@@ -15337,45 +15346,103 @@ snapshots:
 
   '@types/http-proxy@1.17.17':
     dependencies:
-      '@types/node': 22.19.19
+      '@types/node': 26.6.12
 
   '@types/json-schema@7.0.15': {}
 
   '@types/json2mq@0.2.2': {}
 
+  '@types/jsonfile@6.1.4':
+    dependencies:
+      '@types/node': 26.6.12
+
   '@types/keygrip@1.0.6': {}
 
   '@types/koa-compose@3.2.9':
     dependencies:
-      '@types/koa': 2.15.2
+      '@types/koa': 3.0.6
 
   '@types/koa-router@7.4.9':
     dependencies:
-      '@types/koa': 2.15.2
+      '@types/koa': 3.0.6
 
   '@types/koa-send@4.1.6':
     dependencies:
-      '@types/koa': 2.15.2
+      '@types/koa': 3.0.6
 
   '@types/koa-static@4.0.4':
     dependencies:
-      '@types/koa': 2.15.2
+      '@types/koa': 3.0.6
       '@types/koa-send': 4.1.6
 
-  '@types/koa-views@2.0.4':
+  '@types/koa-views@7.0.0(ejs@3.1.10)(lodash@4.18.1)(pug@3.0.4)':
     dependencies:
-      '@types/koa': 2.15.2
+      koa-views: 6.3.1(ejs@3.1.10)(lodash@4.18.1)(pug@3.0.4)
+    transitivePeerDependencies:
+      - arc-templates
+      - atpl
+      - babel-core
+      - bracket-template
+      - coffee-script
+      - dot
+      - dust
+      - dustjs-helpers
+      - dustjs-linkedin
+      - eco
+      - ect
+      - ejs
+      - haml-coffee
+      - hamlet
+      - hamljs
+      - handlebars
+      - hogan.js
+      - htmling
+      - jade
+      - jazz
+      - jqtpl
+      - just
+      - liquid-node
+      - liquor
+      - lodash
+      - marko
+      - mote
+      - mustache
+      - nunjucks
+      - plates
+      - pug
+      - qejs
+      - ractive
+      - razor-tmpl
+      - react
+      - react-dom
+      - slm
+      - squirrelly
+      - supports-color
+      - swig
+      - swig-templates
+      - teacup
+      - templayed
+      - then-jade
+      - then-pug
+      - tinyliquid
+      - toffee
+      - twig
+      - twing
+      - underscore
+      - vash
+      - velocityjs
+      - walrus
+      - whiskers
 
-  '@types/koa@2.15.2':
+  '@types/koa@3.0.6':
     dependencies:
       '@types/accepts': 1.3.7
-      '@types/content-disposition': 0.5.9
       '@types/cookies': 0.9.2
       '@types/http-assert': 1.5.6
       '@types/http-errors': 2.0.5
       '@types/keygrip': 1.0.6
       '@types/koa-compose': 3.2.9
-      '@types/node': 22.19.19
+      '@types/node': 26.6.12
 
   '@types/leaflet@1.9.22':
     dependencies:
@@ -15397,7 +15464,7 @@ snapshots:
 
   '@types/mock-fs@4.13.4':
     dependencies:
-      '@types/node': 22.19.19
+      '@types/node': 26.6.12
 
   '@types/mousetrap@1.6.15': {}
 
@@ -15405,15 +15472,15 @@ snapshots:
 
   '@types/no-scroll@2.1.2': {}
 
-  '@types/node@22.19.19':
+  '@types/node@26.6.12':
     dependencies:
-      undici-types: 6.21.0
+      undici-types: 8.9.0
 
   '@types/normalize-package-data@2.4.4': {}
 
   '@types/oboe@2.1.4':
     dependencies:
-      '@types/node': 22.19.19
+      '@types/node': 26.6.12
 
   '@types/parse-json@4.0.2': {}
 
@@ -15447,9 +15514,11 @@ snapshots:
     dependencies:
       '@types/react': 18.3.31
 
-  '@types/react-kawaii@0.17.3':
+  '@types/react-kawaii@1.3.0(react@18.3.1)':
     dependencies:
-      '@types/react': 18.3.31
+      react-kawaii: 0.18.0(react@18.3.1)
+    transitivePeerDependencies:
+      - react
 
   '@types/react-loadable@5.5.11':
     dependencies:
@@ -15504,7 +15573,7 @@ snapshots:
 
   '@types/resolve@1.17.1':
     dependencies:
-      '@types/node': 22.19.19
+      '@types/node': 26.6.12
 
   '@types/retry@0.12.2': {}
 
@@ -15512,7 +15581,7 @@ snapshots:
 
   '@types/selenium-webdriver@4.35.5':
     dependencies:
-      '@types/node': 22.19.19
+      '@types/node': 26.6.12
       '@types/ws': 8.18.1
 
   '@types/semver@7.8.0':
@@ -15521,11 +15590,11 @@ snapshots:
   '@types/send@0.17.6':
     dependencies:
       '@types/mime': 1.3.5
-      '@types/node': 22.19.19
+      '@types/node': 26.6.12
 
   '@types/send@1.2.1':
     dependencies:
-      '@types/node': 22.19.19
+      '@types/node': 26.6.12
 
   '@types/serve-index@1.9.4':
     dependencies:
@@ -15534,17 +15603,17 @@ snapshots:
   '@types/serve-static@1.15.10':
     dependencies:
       '@types/http-errors': 2.0.5
-      '@types/node': 22.19.19
+      '@types/node': 26.6.12
       '@types/send': 0.17.6
 
   '@types/serve-static@2.2.0':
     dependencies:
       '@types/http-errors': 2.0.5
-      '@types/node': 22.19.19
+      '@types/node': 26.6.12
 
   '@types/sockjs@0.3.36':
     dependencies:
-      '@types/node': 22.19.19
+      '@types/node': 26.6.12
 
   '@types/source-list-map@0.1.6': {}
 
@@ -15564,13 +15633,13 @@ snapshots:
 
   '@types/webpack-sources@3.2.3':
     dependencies:
-      '@types/node': 22.19.19
+      '@types/node': 26.6.12
       '@types/source-list-map': 0.1.6
       source-map: 0.7.6
 
   '@types/webpack@4.41.40':
     dependencies:
-      '@types/node': 22.19.19
+      '@types/node': 26.6.12
       '@types/tapable': 1.0.12
       '@types/uglify-js': 3.17.5
       '@types/webpack-sources': 3.2.3
@@ -15579,7 +15648,7 @@ snapshots:
 
   '@types/ws@8.18.1':
     dependencies:
-      '@types/node': 22.19.19
+      '@types/node': 26.6.12
 
   '@types/xmldom@0.1.34': {}
 
@@ -15591,7 +15660,7 @@ snapshots:
 
   '@types/yauzl@2.10.3':
     dependencies:
-      '@types/node': 22.19.19
+      '@types/node': 26.6.12
     optional: true
 
   '@typescript-eslint/eslint-plugin@5.62.0(@typescript-eslint/parser@5.62.0(eslint@8.57.1)(typescript@5.9.3))(eslint@8.57.1)(typescript@5.9.3)':
@@ -15769,7 +15838,7 @@ snapshots:
 
   '@vercel/node@1.15.4':
     dependencies:
-      '@types/node': 22.19.19
+      '@types/node': 26.6.12
       '@vercel/node-bridge': 2.2.2
       ts-node: 8.9.1(typescript@4.3.4)
       typescript: 4.3.4
@@ -15779,7 +15848,7 @@ snapshots:
       '@edge-runtime/node-utils': 2.3.0
       '@edge-runtime/primitives': 4.1.0
       '@edge-runtime/vm': 3.2.0
-      '@types/node': 22.19.19
+      '@types/node': 26.6.12
       '@vercel/build-utils': 14.2.0
       '@vercel/error-utils': 2.2.1
       '@vercel/nft': 1.10.0(rollup@4.66.0)
@@ -15809,7 +15878,7 @@ snapshots:
       json-schema-to-ts: 1.6.4
       ts-morph: 12.0.0
 
-  '@vitest/coverage-v8@4.1.11(vitest@4.1.0(@edge-runtime/vm@3.2.0)(@types/node@22.19.19)(jsdom@24.1.3)(vite@7.3.1(@types/node@22.19.19)(jiti@1.21.7)(sass@1.83.1)(terser@5.46.0)(tsx@4.23.15)(yaml@2.8.2)))':
+  '@vitest/coverage-v8@4.1.11(vitest@4.1.0(@edge-runtime/vm@3.2.0)(@types/node@26.6.12)(jsdom@24.1.3)(vite@7.3.1(@types/node@26.6.12)(jiti@1.21.7)(sass@1.83.1)(terser@5.46.0)(tsx@4.23.15)(yaml@2.8.2)))':
     dependencies:
       '@bcoe/v8-coverage': 1.0.2
       '@vitest/utils': 4.1.11
@@ -15821,7 +15890,7 @@ snapshots:
       obug: 2.1.4
       std-env: 4.2.0
       tinyrainbow: 3.1.1
-      vitest: 4.1.0(@edge-runtime/vm@3.2.0)(@types/node@22.19.19)(jsdom@24.1.3)(vite@7.3.1(@types/node@22.19.19)(jiti@1.21.7)(sass@1.83.1)(terser@5.46.0)(tsx@4.23.15)(yaml@2.8.2))
+      vitest: 4.1.0(@edge-runtime/vm@3.2.0)(@types/node@26.6.12)(jsdom@24.1.3)(vite@7.3.1(@types/node@26.6.12)(jiti@1.21.7)(sass@1.83.1)(terser@5.46.0)(tsx@4.23.15)(yaml@2.8.2))
 
   '@vitest/expect@4.1.0':
     dependencies:
@@ -15832,13 +15901,13 @@ snapshots:
       chai: 6.2.2
       tinyrainbow: 3.1.1
 
-  '@vitest/mocker@4.1.0(vite@7.3.1(@types/node@22.19.19)(jiti@1.21.7)(sass@1.83.1)(terser@5.46.0)(tsx@4.23.15)(yaml@2.8.2))':
+  '@vitest/mocker@4.1.0(vite@7.3.1(@types/node@26.6.12)(jiti@1.21.7)(sass@1.83.1)(terser@5.46.0)(tsx@4.23.15)(yaml@2.8.2))':
     dependencies:
       '@vitest/spy': 4.1.0
       estree-walker: 3.0.3
       magic-string: 0.30.21
     optionalDependencies:
-      vite: 7.3.1(@types/node@22.19.19)(jiti@1.21.7)(sass@1.83.1)(terser@5.46.0)(tsx@4.23.15)(yaml@2.8.2)
+      vite: 7.3.1(@types/node@26.6.12)(jiti@1.21.7)(sass@1.83.1)(terser@5.46.0)(tsx@4.23.15)(yaml@2.8.2)
 
   '@vitest/pretty-format@4.1.0':
     dependencies:
@@ -19124,9 +19193,9 @@ snapshots:
 
   hyperdyperid@1.2.0: {}
 
-  ical-generator@11.0.0(@types/node@22.19.19)(moment@2.30.1):
+  ical-generator@11.0.0(@types/node@26.6.12)(moment@2.30.1):
     optionalDependencies:
-      '@types/node': 22.19.19
+      '@types/node': 26.6.12
       moment: 2.30.1
 
   icalendar@0.7.1: {}
@@ -19553,13 +19622,13 @@ snapshots:
 
   jest-worker@26.6.2:
     dependencies:
-      '@types/node': 22.19.19
+      '@types/node': 26.6.12
       merge-stream: 2.0.0
       supports-color: 7.2.0
 
   jest-worker@27.5.1:
     dependencies:
-      '@types/node': 22.19.19
+      '@types/node': 26.6.12
       merge-stream: 2.0.0
       supports-color: 8.1.1
 
@@ -20272,7 +20341,7 @@ snapshots:
 
   methods@1.1.2: {}
 
-  microbundle@0.15.1(@types/babel__core@7.20.5)(ts-node@10.9.2(@types/node@22.19.19)(typescript@5.9.3)):
+  microbundle@0.15.1(@types/babel__core@7.20.5)(ts-node@10.9.2(@types/node@26.6.12)(typescript@5.9.3)):
     dependencies:
       '@babel/core': 7.26.0
       '@babel/plugin-proposal-class-properties': 7.12.1(@babel/core@7.26.0)
@@ -20307,7 +20376,7 @@ snapshots:
       pretty-bytes: 5.6.0
       rollup: 2.80.0
       rollup-plugin-bundle-size: 1.0.3
-      rollup-plugin-postcss: 4.0.2(postcss@8.4.49)(ts-node@10.9.2(@types/node@22.19.19)(typescript@5.9.3))
+      rollup-plugin-postcss: 4.0.2(postcss@8.4.49)(ts-node@10.9.2(@types/node@26.6.12)(typescript@5.9.3))
       rollup-plugin-terser: 7.0.2(rollup@2.80.0)
       rollup-plugin-typescript2: 0.32.1(rollup@2.80.0)(typescript@4.9.5)
       rollup-plugin-visualizer: 5.14.0(rollup@2.80.0)
@@ -21432,13 +21501,13 @@ snapshots:
     dependencies:
       postcss: 7.0.39
 
-  postcss-load-config@3.1.4(postcss@8.4.49)(ts-node@10.9.2(@types/node@22.19.19)(typescript@5.9.3)):
+  postcss-load-config@3.1.4(postcss@8.4.49)(ts-node@10.9.2(@types/node@26.6.12)(typescript@5.9.3)):
     dependencies:
       lilconfig: 2.1.0
       yaml: 1.10.2
     optionalDependencies:
       postcss: 8.4.49
-      ts-node: 10.9.2(@types/node@22.19.19)(typescript@5.9.3)
+      ts-node: 10.9.2(@types/node@26.6.12)(typescript@5.9.3)
 
   postcss-loader@8.1.1(postcss@8.5.28)(typescript@5.9.3)(webpack@5.104.1):
     dependencies:
@@ -22607,7 +22676,7 @@ snapshots:
       chalk: 1.1.3
       maxmin: 2.1.0
 
-  rollup-plugin-postcss@4.0.2(postcss@8.4.49)(ts-node@10.9.2(@types/node@22.19.19)(typescript@5.9.3)):
+  rollup-plugin-postcss@4.0.2(postcss@8.4.49)(ts-node@10.9.2(@types/node@26.6.12)(typescript@5.9.3)):
     dependencies:
       chalk: 4.1.2
       concat-with-sourcemaps: 1.1.0
@@ -22616,7 +22685,7 @@ snapshots:
       p-queue: 6.6.2
       pify: 5.0.0
       postcss: 8.4.49
-      postcss-load-config: 3.1.4(postcss@8.4.49)(ts-node@10.9.2(@types/node@22.19.19)(typescript@5.9.3))
+      postcss-load-config: 3.1.4(postcss@8.4.49)(ts-node@10.9.2(@types/node@26.6.12)(typescript@5.9.3))
       postcss-modules: 4.3.1(postcss@8.4.49)
       promise.series: 0.2.0
       resolve: 1.22.11
@@ -23735,14 +23804,14 @@ snapshots:
       '@ts-morph/common': 0.11.1
       code-block-writer: 10.1.1
 
-  ts-node@10.9.2(@types/node@22.19.19)(typescript@5.9.3):
+  ts-node@10.9.2(@types/node@26.6.12)(typescript@5.9.3):
     dependencies:
       '@cspotcode/source-map-support': 0.8.1
       '@tsconfig/node10': 1.0.12
       '@tsconfig/node12': 1.0.11
       '@tsconfig/node14': 1.0.3
       '@tsconfig/node16': 1.0.4
-      '@types/node': 22.19.19
+      '@types/node': 26.6.12
       acorn: 8.16.0
       acorn-walk: 8.3.5
       arg: 4.1.3
@@ -23888,7 +23957,7 @@ snapshots:
 
   undefsafe@2.0.5: {}
 
-  undici-types@6.21.0: {}
+  undici-types@8.9.0: {}
 
   undici@5.28.4:
     dependencies:
@@ -24136,18 +24205,18 @@ snapshots:
       unist-util-stringify-position: 3.0.3
       vfile-message: 3.1.4
 
-  vite-tsconfig-paths@5.1.4(typescript@5.9.3)(vite@7.3.1(@types/node@22.19.19)(jiti@1.21.7)(sass@1.83.1)(terser@5.46.0)(tsx@4.23.15)(yaml@2.8.2)):
+  vite-tsconfig-paths@5.1.4(typescript@5.9.3)(vite@7.3.1(@types/node@26.6.12)(jiti@1.21.7)(sass@1.83.1)(terser@5.46.0)(tsx@4.23.15)(yaml@2.8.2)):
     dependencies:
       debug: 4.4.3
       globrex: 0.1.2
       tsconfck: 3.1.6(typescript@5.9.3)
     optionalDependencies:
-      vite: 7.3.1(@types/node@22.19.19)(jiti@1.21.7)(sass@1.83.1)(terser@5.46.0)(tsx@4.23.15)(yaml@2.8.2)
+      vite: 7.3.1(@types/node@26.6.12)(jiti@1.21.7)(sass@1.83.1)(terser@5.46.0)(tsx@4.23.15)(yaml@2.8.2)
     transitivePeerDependencies:
       - supports-color
       - typescript
 
-  vite@7.3.1(@types/node@22.19.19)(jiti@1.21.7)(sass@1.83.1)(terser@5.46.0)(tsx@4.23.15)(yaml@2.8.2):
+  vite@7.3.1(@types/node@26.6.12)(jiti@1.21.7)(sass@1.83.1)(terser@5.46.0)(tsx@4.23.15)(yaml@2.8.2):
     dependencies:
       esbuild: 0.27.7
       fdir: 6.5.0(picomatch@4.0.7)
@@ -24156,7 +24225,7 @@ snapshots:
       rollup: 4.66.0
       tinyglobby: 0.2.17
     optionalDependencies:
-      '@types/node': 22.19.19
+      '@types/node': 26.6.12
       fsevents: 2.3.3
       jiti: 1.21.7
       sass: 1.83.1
@@ -24164,10 +24233,10 @@ snapshots:
       tsx: 4.23.15
       yaml: 2.8.2
 
-  vitest@4.1.0(@edge-runtime/vm@3.2.0)(@types/node@22.19.19)(jsdom@24.1.3)(vite@7.3.1(@types/node@22.19.19)(jiti@1.21.7)(sass@1.83.1)(terser@5.46.0)(tsx@4.23.15)(yaml@2.8.2)):
+  vitest@4.1.0(@edge-runtime/vm@3.2.0)(@types/node@26.6.12)(jsdom@24.1.3)(vite@7.3.1(@types/node@26.6.12)(jiti@1.21.7)(sass@1.83.1)(terser@5.46.0)(tsx@4.23.15)(yaml@2.8.2)):
     dependencies:
       '@vitest/expect': 4.1.0
-      '@vitest/mocker': 4.1.0(vite@7.3.1(@types/node@22.19.19)(jiti@1.21.7)(sass@1.83.1)(terser@5.46.0)(tsx@4.23.15)(yaml@2.8.2))
+      '@vitest/mocker': 4.1.0(vite@7.3.1(@types/node@26.6.12)(jiti@1.21.7)(sass@1.83.1)(terser@5.46.0)(tsx@4.23.15)(yaml@2.8.2))
       '@vitest/pretty-format': 4.1.0
       '@vitest/runner': 4.1.0
       '@vitest/snapshot': 4.1.0
@@ -24184,11 +24253,11 @@ snapshots:
       tinyexec: 1.0.2
       tinyglobby: 0.2.17
       tinyrainbow: 3.1.1
-      vite: 7.3.1(@types/node@22.19.19)(jiti@1.21.7)(sass@1.83.1)(terser@5.46.0)(tsx@4.23.15)(yaml@2.8.2)
+      vite: 7.3.1(@types/node@26.6.12)(jiti@1.21.7)(sass@1.83.1)(terser@5.46.0)(tsx@4.23.15)(yaml@2.8.2)
       why-is-node-running: 2.3.0
     optionalDependencies:
       '@edge-runtime/vm': 3.2.0
-      '@types/node': 22.19.19
+      '@types/node': 26.6.12
       jsdom: 24.1.3
     transitivePeerDependencies:
       - msw
