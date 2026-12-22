@@ -2,7 +2,13 @@ import type { Mocked } from 'vitest';
 import { range } from 'lodash-es';
 
 import { TimetableConfig } from 'types/timetables';
-import * as actions from 'actions/moduleBank';
+import {
+  Internal,
+  fetchAllModuleArchive,
+  fetchModule,
+  fetchModuleArchive,
+  fetchModuleList,
+} from 'actions/moduleBank';
 import NUSModsApi from 'apis/nusmods';
 import { getLRUModules } from './moduleBank-lru';
 
@@ -17,13 +23,13 @@ mockApi.moduleDetailsUrl.mockImplementation(
 );
 
 test('fetchModuleList should return a request action', () => {
-  const resultOfAction = actions.fetchModuleList();
+  const resultOfAction = fetchModuleList();
   expect(resultOfAction).toMatchSnapshot();
 });
 
-describe(actions.fetchModule, () => {
+describe(fetchModule, () => {
   test('should return a thunk', async () => {
-    const thunk = actions.fetchModule('CS1010S');
+    const thunk = fetchModule('CS1010S');
     expect(thunk).toBeInstanceOf(Function);
 
     const dispatch = jest.fn().mockResolvedValue(undefined);
@@ -37,7 +43,7 @@ describe(actions.fetchModule, () => {
   });
 
   test('should remove LRU modules above limit', async () => {
-    const thunk = actions.fetchModule('CS1010S');
+    const thunk = fetchModule('CS1010S');
 
     const modules: any = {};
     range(105).forEach((i) => {
@@ -56,7 +62,7 @@ describe(actions.fetchModule, () => {
   });
 
   test('should rethrow errors', async () => {
-    const thunk = actions.fetchModule('CS1010S');
+    const thunk = fetchModule('CS1010S');
 
     const error = new Error('ModuleBank Test: Error loading module');
     const dispatch = jest.fn().mockRejectedValueOnce(error);
@@ -89,22 +95,22 @@ test('getLRUModule should return the LRU and non-timetable module', () => {
 });
 
 test('removeLRUModule should return an action', () => {
-  const resultOfAction = actions.Internal.removeLRUModule(['ACC1001']);
+  const resultOfAction = Internal.removeLRUModule(['ACC1001']);
   expect(resultOfAction).toMatchSnapshot();
 });
 
 test('updateModuleTimestamp should return an action', () => {
-  const resultOfAction = actions.Internal.updateModuleTimestamp('ACC1001');
+  const resultOfAction = Internal.updateModuleTimestamp('ACC1001');
   expect(resultOfAction).toMatchSnapshot();
 });
 
 test('fetchModuleArchive should return a request action', () => {
-  expect(actions.fetchModuleArchive('CS1010S', '2016/2017')).toMatchSnapshot();
+  expect(fetchModuleArchive('CS1010S', '2016/2017')).toMatchSnapshot();
 });
 
 test('fetchAllModuleArchive should return multiple request actions', () => {
   const dispatch = jest.fn().mockReturnValue(Promise.resolve());
-  const thunk = actions.fetchAllModuleArchive('CS1010S');
+  const thunk = fetchAllModuleArchive('CS1010S');
   expect(thunk).toEqual(expect.any(Function));
   thunk(dispatch);
   expect(dispatch.mock.calls).toMatchSnapshot();

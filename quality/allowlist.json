@@ -1,0 +1,32 @@
+[
+  {
+    "file": "website/src/views/errors/ErrorBoundary.tsx",
+    "rule": "no-class-component",
+    "reason": "React error boundaries must be class components (getDerivedStateFromError / componentDidCatch)."
+  },
+  {
+    "file": "website/src/utils/react.test.tsx",
+    "rule": "no-class-component",
+    "reason": "These classes are the fixtures under test by the react.tsx unit tests."
+  },
+  {
+    "file": "website/src/views/components/SearchkitSearchBox.tsx",
+    "rule": "no-class-component",
+    "reason": "Extends SearchkitComponent (a React class base); conversion impractical — Searchkit lifecycle and context plumbing."
+  },
+  {
+    "file": "website/src/views/components/filters/CheckboxItemFilter.tsx",
+    "rule": "no-class-component",
+    "reason": "Extends SearchkitComponent (a React class base); conversion impractical — Searchkit lifecycle and context plumbing."
+  },
+  {
+    "file": "website/src/views/components/searchkit/Pagination.tsx",
+    "rule": "no-class-component",
+    "reason": "Extends SearchkitComponent (a React class base); conversion impractical — Searchkit lifecycle and context plumbing."
+  },
+  {
+    "file": "website/src/views/components/searchkit/RandomPicker.tsx",
+    "rule": "no-class-component",
+    "reason": "Extends SearchkitComponent (a React class base); conversion impractical — Searchkit lifecycle and context plumbing."
+  }
+]

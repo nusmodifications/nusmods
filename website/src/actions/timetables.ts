@@ -1,4 +1,4 @@
-import { each, flatMap, get, keys, mapValues, pickBy } from 'lodash-es';
+import { each, flatMap, get, isEmpty, keys, mapValues, pickBy } from 'lodash-es';
 
 import type {
   ColorIndex,
@@ -26,6 +26,7 @@ import type {
 } from 'types/modules';
 
 import { fetchModule } from 'actions/moduleBank';
+import config from 'config';
 import { openNotification } from 'actions/app';
 import { getModuleCondensed } from 'selectors/moduleBank';
 import {
@@ -235,6 +236,30 @@ export function setTimetable(
  */
 export function validateTimetable(semester: Semester) {
   return (dispatch: Dispatch, getState: GetState) => {
+    // Remove modules that are no longer in the module list, e.g. because they were deleted.
+    // They are never fetched, so they would otherwise stay in the timetable forever. Skip this
+    // when the module list is empty so that a failed fetch can't wipe the timetable.
+    const { moduleCodes } = getState().moduleBank;
+    if (!isEmpty(moduleCodes)) {
+      const removedModuleCodes = keys(getState().timetables.lessons[semester]).filter(
+        (moduleCode) => !moduleCodes[moduleCode],
+      );
+
+      if (removedModuleCodes.length) {
+        removedModuleCodes.forEach((moduleCode) => dispatch(removeModule(semester, moduleCode)));
+
+        const removed =
+          removedModuleCodes.length === 1
+            ? `${removedModuleCodes[0]} is no longer available and was`
+            : `${removedModuleCodes.join(', ')} are no longer available and were`;
+        dispatch(
+          openNotification(
+            `${removed} removed from your ${config.semesterNames[semester]} timetable`,
+          ),
+        );
+      }
+    }
+
     const { timetables, moduleBank } = getState();
 
     const timetableConfig: TimetableConfig | TimetableConfigV2 | TimetableConfigV1 =

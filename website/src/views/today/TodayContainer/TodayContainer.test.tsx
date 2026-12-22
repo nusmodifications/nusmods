@@ -1,8 +1,8 @@
-import type { Mock, Mocked } from 'vitest';
+import type { Mock } from 'vitest';
 import { flatten, size } from 'lodash-es';
 import { shallow } from 'enzyme';
 
-import * as weather from 'apis/weather';
+import { fourDay, tomorrow, twoHour } from 'apis/weather';
 import { waitFor } from 'test-utils/async';
 import { EVEN_WEEK, EVERY_WEEK } from 'test-utils/timetable';
 import { captureException } from 'utils/error';
@@ -15,7 +15,10 @@ import styles from '../DayEvents.scss';
 
 /* eslint-disable no-useless-computed-key */
 
-const mockWeather = weather as Mocked<typeof weather>;
+// apis/weather is auto-mocked below, so each named import is a mock function
+const mockTwoHour = twoHour as Mock;
+const mockTomorrow = tomorrow as Mock;
+const mockFourDay = fourDay as Mock;
 const mockCaptureException = captureException as Mock;
 
 const COLORS = {
@@ -203,14 +206,14 @@ describe(TodayContainerComponent, () => {
   });
 
   test('should capture exception when weather API fails to load', async () => {
-    mockWeather.fourDay.mockRejectedValueOnce(new Error('Cannot load weather'));
+    mockFourDay.mockRejectedValueOnce(new Error('Cannot load weather'));
 
     const now = new Date('2016-08-22T18:00:00+08:00');
     make({ currentTime: now });
 
-    expect(mockWeather.twoHour).toHaveBeenCalled();
-    expect(mockWeather.tomorrow).toHaveBeenCalled();
-    expect(mockWeather.fourDay).toHaveBeenCalled();
+    expect(mockTwoHour).toHaveBeenCalled();
+    expect(mockTomorrow).toHaveBeenCalled();
+    expect(mockFourDay).toHaveBeenCalled();
 
     await waitFor(() => mockCaptureException.mock.calls.length > 0);
 
@@ -218,9 +221,9 @@ describe(TodayContainerComponent, () => {
   });
 
   test('should show icons for the next four days', async () => {
-    mockWeather.twoHour.mockResolvedValue('Cloudy');
-    mockWeather.tomorrow.mockResolvedValue('Fair (Day)');
-    mockWeather.fourDay.mockResolvedValue(forecasts);
+    mockTwoHour.mockResolvedValue('Cloudy');
+    mockTomorrow.mockResolvedValue('Fair (Day)');
+    mockFourDay.mockResolvedValue(forecasts);
 
     const now = new Date('2019-02-07T08:00:00+08:00');
     const wrapper = make({ currentTime: now });
@@ -235,9 +238,9 @@ describe(TodayContainerComponent, () => {
   });
 
   test('should work when tomorrow return null', async () => {
-    mockWeather.twoHour.mockResolvedValue('Cloudy');
-    mockWeather.tomorrow.mockResolvedValue(null);
-    mockWeather.fourDay.mockResolvedValue(forecasts);
+    mockTwoHour.mockResolvedValue('Cloudy');
+    mockTomorrow.mockResolvedValue(null);
+    mockFourDay.mockResolvedValue(forecasts);
 
     const now = new Date('2019-02-07T08:00:00+08:00');
     const wrapper = make({ currentTime: now });

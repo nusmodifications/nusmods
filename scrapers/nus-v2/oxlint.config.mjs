@@ -27,7 +27,8 @@ export default defineConfig({
   ],
   rules: {
     '@typescript-eslint/no-explicit-any': 'off',
-    'import-x/no-namespace': 'off',
+    // Repo-wide standard: namespace (`import * as`) imports are banned
+    'import-x/no-namespace': 'error',
     'unused-imports/no-unused-imports': 'off',
   },
 });

@@ -1,6 +1,6 @@
 import { Middleware } from 'redux';
 import { size } from 'lodash-es';
-import * as Sentry from '@sentry/browser';
+import { addBreadcrumb, configureScope } from '@sentry/browser';
 import { produce } from 'immer';
 import { State } from 'types/state';
 
@@ -15,7 +15,7 @@ const stateTransformer = (state: State): Record<string, unknown> => ({
 
 // eslint-disable-next-line @typescript-eslint/ban-types
 const ravenMiddleware: Middleware<{}, State> = (store) => {
-  Sentry.configureScope((scope) => {
+  configureScope((scope) => {
     scope.addEventProcessor((event) =>
       produce(event, (draft) => {
         draft.extra = {
@@ -27,7 +27,7 @@ const ravenMiddleware: Middleware<{}, State> = (store) => {
   });
 
   return (next) => (action) => {
-    Sentry.addBreadcrumb({
+    addBreadcrumb({
       category: 'redux-action',
       message: action.type,
     });

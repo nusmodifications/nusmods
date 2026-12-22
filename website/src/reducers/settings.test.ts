@@ -1,7 +1,18 @@
 import { produce } from 'immer';
 import { SettingsState } from 'types/reducers';
 
-import * as actions from 'actions/settings';
+import {
+  dismissModregNotification,
+  enableModRegNotification,
+  selectColorScheme,
+  selectFaculty,
+  selectNewStudent,
+  setModRegScheduleType,
+  setModuleTableOrder,
+  setPrereqTreeOnLeft,
+  toggleBetaTesting,
+  toggleModRegNotificationGlobally,
+} from 'actions/settings';
 import reducer from 'reducers/settings';
 import {
   DARK_COLOR_SCHEME_PREFERENCE,
@@ -53,50 +64,50 @@ describe('settings', () => {
   });
 
   test('can select new student', () => {
-    const action = actions.selectNewStudent(true);
+    const action = selectNewStudent(true);
     const nextState: SettingsState = reducer(initialState, action);
     expect(nextState).toEqual(settingsWithNewStudent);
   });
 
   test('can select faculty', () => {
-    const action = actions.selectFaculty(faculty);
+    const action = selectFaculty(faculty);
     const nextState: SettingsState = reducer(initialState, action);
     expect(nextState).toEqual(settingsWithFaculty);
   });
 
   test('can select color scheme', () => {
-    const action = actions.selectColorScheme(DARK_COLOR_SCHEME_PREFERENCE);
+    const action = selectColorScheme(DARK_COLOR_SCHEME_PREFERENCE);
     const nextState: SettingsState = reducer(initialState, action);
     expect(nextState).toEqual(settingsWithDarkMode);
 
-    const action2 = actions.selectColorScheme(LIGHT_COLOR_SCHEME_PREFERENCE);
+    const action2 = selectColorScheme(LIGHT_COLOR_SCHEME_PREFERENCE);
     const nextState2: SettingsState = reducer(initialState, action2);
     expect(nextState2).toEqual(settingsWithLightMode);
 
-    const action3 = actions.selectColorScheme(SYSTEM_COLOR_SCHEME_PREFERENCE);
+    const action3 = selectColorScheme(SYSTEM_COLOR_SCHEME_PREFERENCE);
     const nextState3: SettingsState = reducer(nextState, action3);
     expect(nextState3).toEqual(initialState);
   });
 
   test('can toggle prereq tree direction', () => {
-    const action1 = actions.setPrereqTreeOnLeft(true);
+    const action1 = setPrereqTreeOnLeft(true);
     const nextState1 = reducer(initialState, action1);
     expect(nextState1).toEqual({ ...initialState, prereqTreeOnLeft: true });
 
-    const action2 = actions.setPrereqTreeOnLeft(false);
+    const action2 = setPrereqTreeOnLeft(false);
     const nextState2 = reducer(nextState1, action2);
     expect(nextState2).toEqual({ ...initialState, prereqTreeOnLeft: false });
 
-    const action3 = actions.setPrereqTreeOnLeft(true);
+    const action3 = setPrereqTreeOnLeft(true);
     const nextState3 = reducer(nextState1, action3);
     expect(nextState3).toEqual({ ...initialState, prereqTreeOnLeft: true });
   });
 
   test('set module table order', () => {
-    const state1 = reducer(initialState, actions.setModuleTableOrder('mc'));
+    const state1 = reducer(initialState, setModuleTableOrder('mc'));
     expect(state1.moduleTableOrder).toEqual('mc');
 
-    const state2 = reducer(initialState, actions.setModuleTableOrder('code'));
+    const state2 = reducer(initialState, setModuleTableOrder('code'));
     expect(state2.moduleTableOrder).toEqual('code');
   });
 });
@@ -132,14 +143,14 @@ describe('modRegNotification settings', () => {
     expect(
       reducer(
         settingsWithDismissedNotifications,
-        actions.dismissModregNotification({ type: 'Select Courses', name: '1' } as RegPeriod),
+        dismissModregNotification({ type: 'Select Courses', name: '1' } as RegPeriod),
       ).modRegNotification.dismissed,
     ).toEqual(settingsWithDismissedNotifications.modRegNotification.dismissed);
 
     expect(
       reducer(
         settingsWithDismissedNotifications,
-        actions.dismissModregNotification({ type: 'Add / Swap Tutorials', name: '' } as RegPeriod),
+        dismissModregNotification({ type: 'Add / Swap Tutorials', name: '' } as RegPeriod),
       ).modRegNotification.dismissed,
     ).toEqual(settingsWithDismissedNotifications.modRegNotification.dismissed);
 
@@ -147,7 +158,7 @@ describe('modRegNotification settings', () => {
     expect(
       reducer(
         settingsWithDismissedNotifications,
-        actions.dismissModregNotification({ type: 'Select Courses', name: '3' } as RegPeriod),
+        dismissModregNotification({ type: 'Select Courses', name: '3' } as RegPeriod),
       ).modRegNotification.dismissed,
     ).toEqual([
       { type: 'Select Courses', name: '1' },
@@ -162,29 +173,27 @@ describe('modRegNotification settings', () => {
       reducer(
         reducer(
           initialState,
-          actions.dismissModregNotification({ type: 'Select Courses', name: '1' } as RegPeriod),
+          dismissModregNotification({ type: 'Select Courses', name: '1' } as RegPeriod),
         ),
-        actions.enableModRegNotification({ type: 'Select Courses', name: '1' } as RegPeriod),
+        enableModRegNotification({ type: 'Select Courses', name: '1' } as RegPeriod),
       ).modRegNotification.dismissed,
     ).toEqual([]);
   });
 
   test('toggle ModReg notification globally', () => {
-    const state1 = reducer(initialState, actions.toggleModRegNotificationGlobally(true));
+    const state1 = reducer(initialState, toggleModRegNotificationGlobally(true));
     expect(state1.modRegNotification.enabled).toEqual(true);
 
-    const state2 = reducer(initialState, actions.toggleModRegNotificationGlobally(false));
+    const state2 = reducer(initialState, toggleModRegNotificationGlobally(false));
     expect(state2.modRegNotification.enabled).toEqual(false);
   });
 
   test('set schedule type', () => {
     expect(
-      reducer(initialState, actions.setModRegScheduleType('Graduate')).modRegNotification
-        .scheduleType,
+      reducer(initialState, setModRegScheduleType('Graduate')).modRegNotification.scheduleType,
     ).toEqual('Graduate');
     expect(
-      reducer(initialState, actions.setModRegScheduleType('Undergraduate')).modRegNotification
-        .scheduleType,
+      reducer(initialState, setModRegScheduleType('Undergraduate')).modRegNotification.scheduleType,
     ).toEqual('Undergraduate');
   });
 });
@@ -192,12 +201,12 @@ describe('modRegNotification settings', () => {
 describe('beta testing state', () => {
   test('toggle should enable when beta prop does not exist', () => {
     const { beta, ...initialWithoutBeta } = initialState;
-    const state = reducer(initialWithoutBeta, actions.toggleBetaTesting());
+    const state = reducer(initialWithoutBeta, toggleBetaTesting());
     expect(state.beta).toEqual(true);
   });
 
   test('toggle should enable when beta prop is false', () => {
-    const state = reducer(initialState, actions.toggleBetaTesting());
+    const state = reducer(initialState, toggleBetaTesting());
     expect(state.beta).toEqual(true);
   });
 
@@ -207,7 +216,7 @@ describe('beta testing state', () => {
       beta: true,
     };
 
-    const nextState = reducer(state, actions.toggleBetaTesting());
+    const nextState = reducer(state, toggleBetaTesting());
     expect(nextState.beta).toEqual(false);
   });
 });

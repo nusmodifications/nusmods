@@ -216,9 +216,9 @@ function semTaModules(state = DEFAULT_TA_STATE, action: Actions): ModuleCode[] {
     }
     case REMOVE_TA_MODULE:
     case REMOVE_MODULE: {
-      const { moduleCode: modulesToExclude } = action.payload;
-      if (!modulesToExclude) return state;
-      return state.filter((moduleCode: ModuleCode) => !modulesToExclude.includes(moduleCode));
+      const { moduleCode: moduleToExclude } = action.payload;
+      if (!moduleToExclude) return state;
+      return state.filter((moduleCode: ModuleCode) => moduleCode !== moduleToExclude);
     }
     default:
       return state;

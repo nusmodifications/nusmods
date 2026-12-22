@@ -1,6 +1,6 @@
 import { validateExportData } from '../../src/data';
 import { makeExportHandler } from '../../src/handler';
-import * as render from '../../src/render-serverless';
+import { pdf } from '../../src/render-serverless';
 import type { ExportData } from '../../src/types';
 
 const handler = makeExportHandler<ExportData>(
@@ -10,7 +10,7 @@ const handler = makeExportHandler<ExportData>(
     return exportData;
   },
   async (response, page, exportData) => {
-    const body = await render.pdf(page, exportData);
+    const body = await pdf(page, exportData);
     response.setHeader('Content-Disposition', 'attachment; filename="My Timetable.pdf"');
     response.setHeader('Content-Type', 'application/pdf');
     response.status(200).send(body);

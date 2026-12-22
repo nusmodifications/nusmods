@@ -1,10 +1,10 @@
 import fs from 'fs-extra';
-import * as Sentry from '@sentry/node';
+import { init } from '@sentry/node';
 import gracefulShutdown from 'http-graceful-shutdown';
 
 import config from './config';
 import app from './app';
-import * as render from './render';
+import { launch } from './render';
 
 // Config check
 if (!config.academicYear || !/\d{4}-\d{4}/.test(config.academicYear)) {
@@ -27,7 +27,7 @@ if (process.env.NODE_ENV === 'production') {
 
   // Set up Raven
   if (config.sentryDsn) {
-    Sentry.init({
+    init({
       dsn: config.sentryDsn,
     });
   } else {
@@ -37,8 +37,7 @@ if (process.env.NODE_ENV === 'production') {
 }
 
 // Wait for the browser to finish launching before starting the server
-render
-  .launch()
+launch()
   .then(async (browser) => {
     // Attach the page and browser objects to context
     app.context.browser = browser;

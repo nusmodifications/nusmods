@@ -1,5 +1,5 @@
 import { get } from 'lodash-es';
-import * as Sentry from '@sentry/browser';
+import { browserTracingIntegration, configureScope, init } from '@sentry/browser';
 
 import { isBrowserSupported } from './browser';
 
@@ -12,12 +12,12 @@ function sentryEnv() {
 
 // Configure Sentry client, which we use to handle errors
 if (NUSMODS_ENV === 'production') {
-  Sentry.init({
+  init({
     dsn: 'https://4b4fe71954424fd39ac88a4f889ffe20@sentry.io/213986',
 
     release: VERSION_STR || 'UNKNOWN_RELEASE',
 
-    integrations: [Sentry.browserTracingIntegration()],
+    integrations: [browserTracingIntegration()],
     tracesSampleRate: NUSMODS_ENV === 'production' ? 0.2 : 1.0,
 
     environment: sentryEnv(),
@@ -46,7 +46,7 @@ if (NUSMODS_ENV === 'production') {
   });
 
   // Add unsupported tag so that we can filter out reports from those users
-  Sentry.configureScope((scope) => {
+  configureScope((scope) => {
     scope.setTag('unsupported', String(!isBrowserSupported()));
   });
 }
