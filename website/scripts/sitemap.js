@@ -19,6 +19,7 @@ const relativeUrls = [
   // Static pages
   'about',
   'faq',
+  'privacy',
   'contact',
   'team',
   'contribute',

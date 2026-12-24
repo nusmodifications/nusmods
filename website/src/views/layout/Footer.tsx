@@ -68,6 +68,9 @@ export const FooterComponent: React.FC<Props> = (props) => {
           <li>
             <Link to="/faq">FAQ</Link>
           </li>
+          <li>
+            <Link to="/privacy">Privacy</Link>
+          </li>
 
           {/* new Date().getMonth() === 9 && (
             <li>
