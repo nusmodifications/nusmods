@@ -57,6 +57,7 @@ Reference PRs: [PR #3286](https://github.com/nusmodifications/nusmods/pull/3286)
 - [ ] Update `semester` in [app-config.json](website/src/config/app-config.json) and, for Semesters 1 and 2, in [scraper-period.json](packages/nusmods-academic-calendar/scraper-period.json)
 - [ ] Update the ModReg schedule in `website/src/data/modreg-schedule.json`, and make sure the correct version is pointed to in `website/src/config/index.ts`
   - Reference PR: [PR #2764](https://github.com/nusmodifications/nusmods/pull/2764)
+- [ ] Verify each released CourseReg round appears in `courseRegHistory.json`. [CourseReg scraper guide](scrapers/demand-allocation-scraper#scheduled-refresh)
 
 ## CPEx
 
