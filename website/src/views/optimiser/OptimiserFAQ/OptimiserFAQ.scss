@@ -153,4 +153,8 @@
   margin-top: 4rem;
   font-weight: bold;
   font-size: x-large;
+
+  @include media-breakpoint-down(md) {
+    font-size: $font-size-lg;
+  }
 }

@@ -26,16 +26,16 @@
     text-decoration-thickness: 2px;
     text-underline-offset: 2px;
   }
+
+  @include media-breakpoint-down(md) {
+    font-size: 1rem;
+  }
 }
 
 .optimiserDescription {
   margin: 0;
   margin-bottom: 0.5rem;
   font-size: medium;
-
-  @include media-breakpoint-down(xs) {
-    font-size: small;
-  }
 }
 
 .optimiserDropdown {
