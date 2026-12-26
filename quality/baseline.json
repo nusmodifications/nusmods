@@ -44,7 +44,7 @@
       }
     },
     "no-lint-disable": {
-      "total": 118,
+      "total": 117,
       "files": {
         "export/src/makeModuleLessonMap.ts": 1,
         "packages/nusmoderator/src/academicCalendar.test.ts": 1,
@@ -96,7 +96,6 @@
         "website/src/views/components/SearchBox.tsx": 1,
         "website/src/views/components/SemesterBadge.tsx": 1,
         "website/src/views/components/SideMenu.tsx": 1,
-        "website/src/views/components/Tooltip/Tooltip.tsx": 1,
         "website/src/views/components/disqus/DisqusComments.tsx": 3,
         "website/src/views/components/filters/CheckboxItemFilter.test.tsx": 1,
         "website/src/views/components/filters/CheckboxItemFilter.tsx": 1,
