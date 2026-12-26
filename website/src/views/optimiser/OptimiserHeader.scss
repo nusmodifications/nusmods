@@ -5,7 +5,7 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding-bottom: 0.5rem;
+  padding-bottom: 0.25rem;
   gap: 0;
 
   @include media-breakpoint-down(md) {
@@ -25,7 +25,7 @@
   gap: 0.5rem;
 
   @include media-breakpoint-down(md) {
-    font-size: 1.1rem;
+    font-size: $font-size-lg;
   }
 }
 
@@ -41,8 +41,9 @@
 .description {
   display: flex;
   flex-direction: column;
-  margin-top: 0.5rem;
-  font-size: 1rem;
+  margin-bottom: 1rem;
+  font-size: $font-size-sm;
+  color: var(--gray-mid);
   gap: 0.1rem;
 }
 

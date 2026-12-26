@@ -19,7 +19,7 @@ const OptimiserHeader: React.FC = () => {
       <div className={styles.description}>
         <div className={styles.descriptionText}>
           Explore thousands of combinations to generate a timetable that is tailored to your
-          preferences.
+          preferences
         </div>
       </div>
     </div>
