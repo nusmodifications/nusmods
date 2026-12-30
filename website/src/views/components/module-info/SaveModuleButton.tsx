@@ -78,8 +78,8 @@ export default function SaveModuleButton({ module: { moduleCode }, block, classN
             This will remove {moduleCode} from <strong>{getLocation(entry, minYear)}</strong>.
             {entry.placeholderId && ' The empty placeholder will stay in your planner.'}
           </p>
-          <div className="d-flex justify-content-end">
-            <button type="button" className="btn btn-outline-secondary mr-2" onClick={close}>
+          <div className={styles.actions}>
+            <button type="button" className="btn btn-outline-secondary" onClick={close}>
               Cancel
             </button>
             <button type="button" className="btn btn-danger" onClick={() => remove(entry)}>
