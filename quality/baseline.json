@@ -2,7 +2,7 @@
   "version": 1,
   "rules": {
     "no-class-component": {
-      "total": 37,
+      "total": 36,
       "files": {
         "website/src/entry/export/TimetableOnly.tsx": 1,
         "website/src/views/components/Online.tsx": 1,
@@ -11,7 +11,6 @@
         "website/src/views/components/map/BusStops.tsx": 1,
         "website/src/views/components/module-info/AddModuleDropdown.tsx": 1,
         "website/src/views/components/module-info/ModuleSemesterInfo.tsx": 1,
-        "website/src/views/components/module-info/SaveModuleButton.tsx": 1,
         "website/src/views/components/notfications/HacktoberfestBanner.tsx": 1,
         "website/src/views/components/notfications/Notification.tsx": 1,
         "website/src/views/contribute/UnmappedVenues.tsx": 1,
