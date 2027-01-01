@@ -103,7 +103,7 @@ function formatWeekRange(weekRange: WeekRange) {
   );
 
   return (
-    <Tooltip content={table} interactive arrow appendTo={mountToReferenceRoot}>
+    <Tooltip content={table} interactive maxWidth={350} appendTo={mountToReferenceRoot}>
       <span className={styles.weeksSpecial}>{dateRange}</span>
     </Tooltip>
   );

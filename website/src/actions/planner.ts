@@ -78,7 +78,7 @@ export function removePlannerModule(id: string) {
 }
 
 export const SET_PLACEHOLDER_MODULE = 'SET_PLACEHOLDER_MODULE' as const;
-export function setPlaceholderModule(id: string, moduleCode: ModuleCode) {
+export function setPlaceholderModule(id: string, moduleCode: ModuleCode | undefined) {
   return {
     type: SET_PLACEHOLDER_MODULE,
     payload: {
