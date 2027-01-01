@@ -1,3 +1,13 @@
+select.form-control {
+  padding-right: $custom-select-padding-x + $custom-select-indicator-padding;
+  background: $custom-select-bg $custom-select-background;
+  appearance: none;
+
+  .mode-dark & {
+    background-color: var(--gray-lightest);
+  }
+}
+
 // Mobile Safari doesn't allow styling <select> background unless we use
 // -webkit-appearance: none. That property removes all native styling, so
 // we need to put back the dropdown arrow, which is what the SVG background
