@@ -3,7 +3,8 @@ select.form-control {
   background: $custom-select-bg $custom-select-background;
   appearance: none;
 
-  .mode-dark & {
+  .mode-dark &,
+  .mode-dark &:focus {
     background-color: var(--gray-lightest);
   }
 }
