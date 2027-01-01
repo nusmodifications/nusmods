@@ -14,7 +14,7 @@ import {
 } from 'date-fns';
 import { produce } from 'immer';
 
-import { DaysOfWeek } from 'types/modules';
+import { DaysOfWeek, Semester } from 'types/modules';
 import { Lesson, ColoredLesson, SemTimetableConfigWithLessons } from 'types/timetables';
 import { ColorMapping } from 'types/reducers';
 import { EmptyGroupType, SelectedLesson } from 'types/views';
@@ -63,10 +63,17 @@ const semesterNameMap: Record<string, number> = {
 
 export type OwnProps = TimerData;
 
+type SemesterTimetable = Readonly<{
+  timetableWithLessons: SemTimetableConfigWithLessons<Lesson>;
+  colors: ColorMapping;
+}>;
+
 export type Props = OwnProps &
+  SemesterTimetable &
   Readonly<{
-    timetableWithLessons: SemTimetableConfigWithLessons<Lesson>;
-    colors: ColorMapping;
+    // Set only if the displayed days cross into another semester. Days that fall
+    // in that semester use this timetable instead of the one above.
+    nextSemesterTimetable?: SemesterTimetable & Readonly<{ semester: Semester }>;
     matchBreakpoint: boolean;
   }>;
 
@@ -175,7 +182,7 @@ export class TodayContainerComponent extends React.PureComponent<Props, State> {
   };
 
   groupLessons() {
-    const { colors, timetableWithLessons } = this.props;
+    const { nextSemesterTimetable } = this.props;
 
     // The Today view is Singapore-centric: lesson times are in SGT, so derive
     // "today" and each subsequent day from the SGT wall-clock rather than the
@@ -185,17 +192,16 @@ export class TodayContainerComponent extends React.PureComponent<Props, State> {
     // incorrect "time till next class" countdown.
     const currentTime = toSingaporeTime(this.props.currentTime);
 
-    const timetableLessons: Lesson[] = timetableLessonsArray(timetableWithLessons);
+    const groupColoredLessons = ({ colors, timetableWithLessons }: SemesterTimetable) => {
+      // Inject color into module
+      const coloredTimetableLessons = timetableLessonsArray(timetableWithLessons).map(
+        (lesson: Lesson): ColoredLesson => ({ ...lesson, colorIndex: colors[lesson.moduleCode] }),
+      );
+      return groupLessonsByDay(coloredTimetableLessons);
+    };
 
-    // Inject color into module
-    const coloredTimetableLessons = timetableLessons.map(
-      (lesson: Lesson): ColoredLesson => ({
-        ...lesson,
-        colorIndex: colors[lesson.moduleCode],
-      }),
-    );
-
-    const groupedLessons = groupLessonsByDay(coloredTimetableLessons);
+    const groupedLessons = groupColoredLessons(this.props);
+    const nextGroupedLessons = nextSemesterTimetable && groupColoredLessons(nextSemesterTimetable);
 
     // Group empty days / non-instructional dates together
     const days: React.ReactNode[] = [];
@@ -232,7 +238,9 @@ export class TodayContainerComponent extends React.PureComponent<Props, State> {
       const date = addDays(currentTime, day);
       const dayOfWeek = DaysOfWeek[getDayIndex(date)];
       const weekInfo = NUSModerator.academicCalendar.getAcadWeekInfo(date);
-      const lessons = get(groupedLessons, dayOfWeek, EMPTY_LESSONS).filter((lesson) =>
+      const isNextSemester = nextSemesterTimetable?.semester === semesterNameMap[weekInfo.sem];
+      const semesterLessons = isNextSemester ? nextGroupedLessons : groupedLessons;
+      const lessons = get(semesterLessons, dayOfWeek, EMPTY_LESSONS).filter((lesson) =>
         isLessonAvailable(lesson, date, weekInfo),
       );
 
@@ -358,9 +366,20 @@ export class TodayContainerComponent extends React.PureComponent<Props, State> {
   }
 }
 
-export const mapStateToProps = (state: StoreState, ownProps: OwnProps) => {
+function getSemesterTimetable(state: StoreState, semester: Semester): SemesterTimetable {
   const { modules } = state.moduleBank;
+  const timetable = getSemesterTimetableLessons(state)(semester);
+  const colors = getSemesterTimetableColors(state)(semester);
+  const hidden = getSemesterTimetableHidden(state)(semester);
+  const timetableWithLessons = omit(
+    hydrateSemTimetableWithLessons(timetable, modules, semester),
+    hidden,
+  );
 
+  return { colors, timetableWithLessons };
+}
+
+export const mapStateToProps = (state: StoreState, ownProps: OwnProps) => {
   // Semester/week selection must match the Singapore-based day grouping in the
   // component (see groupLessons), so an overseas viewer whose local date trails
   // Singapore's doesn't load the previous semester's timetable while the day
@@ -379,17 +398,13 @@ export const mapStateToProps = (state: StoreState, ownProps: OwnProps) => {
   const weekInfo = weekBeforeSem2 ? nextWeekInfo : todayWeekInfo;
 
   const semester = semesterNameMap[weekInfo.sem];
-  const timetable = getSemesterTimetableLessons(state)(semester);
-  const colors = getSemesterTimetableColors(state)(semester);
-  const hidden = getSemesterTimetableHidden(state)(semester);
-  const timetableWithLessons = omit(
-    hydrateSemTimetableWithLessons(timetable, modules, semester),
-    hidden,
-  );
+  const isCrossingSemesters = nextWeekSemester && nextWeekSemester !== semester;
 
   return {
-    colors,
-    timetableWithLessons,
+    ...getSemesterTimetable(state, semester),
+    nextSemesterTimetable: isCrossingSemesters
+      ? { ...getSemesterTimetable(state, nextWeekSemester), semester: nextWeekSemester }
+      : undefined,
   };
 };
 

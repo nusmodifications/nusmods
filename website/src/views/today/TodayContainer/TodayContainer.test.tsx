@@ -1,6 +1,7 @@
 import type { Mock } from 'vitest';
 import { flatten, size } from 'lodash-es';
 import { shallow } from 'enzyme';
+import { act, render } from '@testing-library/react';
 
 import { fourDay, tomorrow, twoHour } from 'apis/weather';
 import { waitFor } from 'test-utils/async';
@@ -120,6 +121,7 @@ const LESSONS = {
 
 vi.mock('apis/weather');
 vi.mock('utils/error');
+vi.mock('../EventMapInline', () => ({ default: () => null }));
 
 //     August 2016            September 2016         October 2016
 // Wk Mo Tu We Th Fr Sa | Wk Mo Tu We Th Fr Sa | Wk Mo Tu We Th Fr Sa
@@ -368,5 +370,55 @@ describe(mapStateToProps, () => {
     } as any as State;
 
     expect(mapStateToProps(state, ownProps).timetableWithLessons).toHaveProperty('CS1010S');
+  });
+});
+
+describe('semester boundaries', () => {
+  // Every course has a lecture on each Tuesday and Friday
+  const lessonMap = PC1222_LESSONS.Lecture;
+  const makeModule = (moduleCode: string, semester: number) => ({
+    moduleCode,
+    title: `Sem ${semester}`,
+    semesterData: [{ semester, lessonMap: { Lecture: lessonMap } }],
+  });
+  const lessons = { Lecture: Object.keys(lessonMap) };
+  const state = {
+    moduleBank: {
+      modules: {
+        AA1000: makeModule('AA1000', 2),
+        BB1000: makeModule('BB1000', 3),
+        CC1000: makeModule('CC1000', 4),
+        DD1000: makeModule('DD1000', 4),
+      },
+    },
+    timetables: {
+      lessons: {
+        [2]: { AA1000: lessons },
+        [3]: { BB1000: lessons },
+        [4]: { CC1000: lessons, DD1000: lessons },
+      },
+      colors: { [2]: { AA1000: 2 }, [3]: { BB1000: 3 }, [4]: { CC1000: 4, DD1000: 5 } },
+      hidden: { [4]: ['DD1000'] },
+    },
+  } as any as State;
+
+  test.each([
+    // Sunday before special term I
+    ['2025-05-11', ['BB1000 Sem 3 color-3', 'BB1000 Sem 3 color-3']],
+    // Thursday before special term II, which has a hidden course
+    ['2025-06-19', ['BB1000 Sem 3 color-3', 'CC1000 Sem 4 color-4']],
+    // Wednesday in the middle of sem 2
+    ['2025-03-12', ['AA1000 Sem 2 color-2', 'AA1000 Sem 2 color-2']],
+  ])('should show lessons from the semester each day is in (%s)', async (date, expected) => {
+    const props = { currentTime: new Date(`${date}T08:00:00+08:00`), matchBreakpoint: false };
+    const { container } = render(
+      <TodayContainerComponent {...props} {...mapStateToProps(state, props)} />,
+    );
+    await act(async () => {}); // Flush the weather requests made on mount
+
+    const cards = Array.from(container.querySelectorAll(`.${styles.card}`));
+    expect(
+      cards.map((card) => `${card.querySelector('h4')!.textContent} ${card.classList[1]}`),
+    ).toEqual(expected);
   });
 });
