@@ -13,6 +13,7 @@ import TeamContainer from 'views/static/TeamContainer';
 import ContributorsContainer from 'views/static/ContributorsContainer';
 import FaqContainer from 'views/static/FaqContainer';
 import AppsContainer from 'views/static/AppsContainer';
+import PrivacyContainer from 'views/static/PrivacyContainer';
 import NotFoundPage from 'views/errors/NotFoundPage';
 import TodayContainer from 'views/today/TodayContainer';
 import PlannerContainer from 'views/planner/PlannerContainer';
@@ -43,6 +44,7 @@ const Routes: React.FC = () => (
 
     <Route path="/about" component={AboutContainer} />
     <Route path="/faq" component={FaqContainer} />
+    <Route path="/privacy" component={PrivacyContainer} />
     <Route path="/settings" component={SettingsContainer} />
     <Route path="/contribute" component={ContributeContainer} />
     <Route path="/team" component={TeamContainer} />

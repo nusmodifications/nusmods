@@ -155,6 +155,13 @@ export default function planner(
       });
 
     case SET_PLACEHOLDER_MODULE:
+      if (action.payload.moduleCode === undefined) {
+        return produce(state, (draft) => {
+          const entry = draft.modules[action.payload.id];
+          if (entry?.placeholderId) delete entry.moduleCode;
+        });
+      }
+
       // Picking a course for a placeholder plans it too, so the same limit applies
       if (
         Object.values(state.modules).some(
