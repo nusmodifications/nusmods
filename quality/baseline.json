@@ -43,7 +43,7 @@
       }
     },
     "no-lint-disable": {
-      "total": 117,
+      "total": 116,
       "files": {
         "export/src/makeModuleLessonMap.ts": 1,
         "packages/nusmoderator/src/academicCalendar.test.ts": 1,
