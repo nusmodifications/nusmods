@@ -18,9 +18,6 @@ const ISSUES_URL = 'https://api.github.com/repos/nusmodifications/nusmods/issues
 const PER_PAGE = 100;
 const MAX_PAGES = 20;
 
-// Tracking/quality issues carrying the "venue data" label, not proposals.
-const SKIP_ISSUE_NUMBERS = new Set([4533, 4551]);
-
 /**
  * Returns the last code block from an issue body or comment.
  * @param {string} body
@@ -150,7 +147,7 @@ async function main() {
 
   const issues = (
     await fetchAllPages(`${ISSUES_URL}?labels=venue data&state=open&direction=asc`)
-  ).filter((issue) => !issue.pull_request && !SKIP_ISSUE_NUMBERS.has(issue.number));
+  ).filter((issue) => !issue.pull_request);
 
   // Group every venue's proposals across issues by canonical code.
   const byVenue = new Map();
