@@ -39,12 +39,5 @@
 }
 
 .optimiserDropdown {
-  composes: custom-select from global;
-  border: 1px solid var(--gray-lighter);
-  border-radius: 0.25rem;
-  color: inherit;
-
-  @include night-mode {
-    background-color: var(--gray-lightest);
-  }
+  composes: form-control from global;
 }
