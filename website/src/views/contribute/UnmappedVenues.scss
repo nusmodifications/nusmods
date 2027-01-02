@@ -35,5 +35,11 @@ $gradient-height: 6rem;
 
   button {
     background: var(--body-bg);
+
+    // Keep the line behind the button covered, as the hover color is translucent
+    &:hover {
+      background: linear-gradient(var(--btn-outline-hover-bg), var(--btn-outline-hover-bg))
+        var(--body-bg);
+    }
   }
 }

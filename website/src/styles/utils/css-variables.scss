@@ -33,6 +33,10 @@
   --gray-lightest: #{$gray-lightest};
   --gray-dark: #{$gray-dark};
 
+  // Outline button. The text is darker than $primary to be readable on white
+  --btn-outline-color: #c93a24;
+  --btn-outline-hover-bg: #{rgba($primary, 0.1)};
+
   // Alert colors
   @each $color in $alert-override-themes {
     @include alert-variables($color);
@@ -64,6 +68,9 @@ body.mode-dark {
   --gray-lighter: #474747;
   --gray-lightest: #292929;
   --gray-dark: #{invert($gray-dark)};
+
+  // Outline button text
+  --btn-outline-color: #ff7a66;
 
   // Alert colors
   @each $color in $alert-override-themes {

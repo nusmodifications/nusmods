@@ -43,6 +43,12 @@ $padding-v: 0.5rem;
     border-color: transparent;
     text-align: left;
   }
+
+  // Venue names are links, so use the link color
+  :global(.btn-outline-primary) {
+    --btn-outline-color: #{theme-color()};
+    --btn-outline-hover-bg: var(--gray-lightest);
+  }
 }
 
 @supports (display: grid) {
@@ -60,10 +66,6 @@ $padding-v: 0.5rem;
 .subtitle {
   font-size: $font-size-xs;
   color: var(--gray);
-}
-
-:global(.btn:hover) .subtitle {
-  color: white;
 }
 
 :global(.btn-primary) .subtitle {
