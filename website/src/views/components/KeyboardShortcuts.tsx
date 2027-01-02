@@ -154,8 +154,7 @@ const KeyboardShortcuts: React.FC = () => {
 
   function renderShortcut(shortcut: Shortcut): React.ReactNode {
     if (typeof shortcut === 'string') {
-      const capitalized = shortcut.replace(/\b([a-z])/, (c) => c.toUpperCase());
-      return <kbd key={shortcut}>{capitalized}</kbd>;
+      return <kbd key={shortcut}>{shortcut}</kbd>;
     }
     return intersperse(shortcut.map(renderShortcut), ' or ');
   }
