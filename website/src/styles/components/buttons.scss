@@ -1,3 +1,30 @@
+// Not set through $btn-border-radius as the timetable and search dropdowns use that too
+.btn {
+  border-radius: 6px;
+}
+
+.btn-outline-primary {
+  color: var(--btn-outline-color);
+
+  &:hover,
+  &:not(:disabled):not(.disabled):active {
+    color: var(--btn-outline-color);
+    background-color: var(--btn-outline-hover-bg);
+  }
+
+  &:disabled,
+  &.disabled {
+    color: var(--btn-outline-color);
+    background-color: transparent;
+  }
+
+  // Only show the focus ring for keyboard users
+  &:focus:not(:focus-visible),
+  &:not(:disabled):not(.disabled):active:focus:not(:focus-visible) {
+    box-shadow: none;
+  }
+}
+
 .svg-small {
   $size: 1.1rem;
 
@@ -11,7 +38,7 @@
 
   > .svg {
     flex: 0 0 auto;
-    margin-right: 0.2rem;
+    margin-right: 0.375rem;
   }
 }
 

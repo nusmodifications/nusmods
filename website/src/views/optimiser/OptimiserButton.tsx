@@ -37,11 +37,7 @@ const OptimiserButton: React.FC<OptimiserButtonProps> = ({
     <div className={styles.optimizeButtonSection}>
       <button
         type="button"
-        className={classnames(
-          'btn',
-          styles.optimizeButton,
-          isDisabled ? styles.disabled : styles.enabled,
-        )}
+        className={classnames('btn btn-outline-primary', styles.optimizeButton)}
         disabled={isDisabled}
         onClick={onClick}
       >
@@ -52,12 +48,7 @@ const OptimiserButton: React.FC<OptimiserButtonProps> = ({
           </span>
         ) : (
           <>
-            <Zap
-              size={20}
-              className={classnames(styles.zapIcon, {
-                [styles.disabled]: isDisabled,
-              })}
-            />
+            <Zap size={20} className={styles.zapIcon} />
             Optimise Timetable
           </>
         )}
