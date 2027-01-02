@@ -51,7 +51,6 @@ const ModuleHistoryMenu: React.FC<Props> = ({ moduleCode, moduleTitle, archiveYe
   const hasRequestedArchives = useRef(false);
   const [expanded, setExpanded] = useState(false);
   const yearsId = useId();
-  const hasHistory = archiveYears.length > 0 || (Boolean(archiveYear) && hasCurrentCourse);
   const Chevron = expanded ? ChevronUp : ChevronDown;
 
   const requestArchives = useCallback(() => {
@@ -77,34 +76,31 @@ const ModuleHistoryMenu: React.FC<Props> = ({ moduleCode, moduleTitle, archiveYe
 
   return (
     <div className={styles.container} role="group" aria-label="Course history" aria-live="polite">
-      {isLoading && (
-        <div className={styles.status} role="status">
-          <LoadingSpinner small /> Loading historical data...
-        </div>
-      )}
+      <button
+        type="button"
+        className={classnames('btn btn-link', styles.link)}
+        aria-expanded={expanded}
+        aria-controls={yearsId}
+        onClick={() => setExpanded((value) => !value)}
+      >
+        {expanded ? 'Hide course history' : 'Show course history'}
+        <Chevron className={classnames('svg-small', styles.chevron)} aria-hidden="true" />
+      </button>
 
-      {!isLoading && hasHistory && (
-        <>
-          <button
-            type="button"
-            className={classnames('btn btn-link', styles.link)}
-            aria-expanded={expanded}
-            aria-controls={yearsId}
-            onClick={() => setExpanded((value) => !value)}
-          >
-            {expanded ? 'Hide course history' : 'Show course history'}
-            <Chevron className={classnames('svg-small', styles.chevron)} aria-hidden="true" />
-          </button>
-
-          <ul
-            id={yearsId}
-            className={styles.links}
-            aria-label="Course history years"
-            hidden={!expanded}
-          >
-            {archiveYear && hasCurrentCourse && (
+      <div id={yearsId} hidden={!expanded}>
+        {isLoading ? (
+          <div className={styles.status} role="status">
+            <LoadingSpinner small /> Loading historical data...
+          </div>
+        ) : (
+          <ul className={styles.links} aria-label="Course history years">
+            {(!archiveYear || hasCurrentCourse) && (
               <li>
-                <Link className={styles.link} to={modulePage(moduleCode, moduleTitle)}>
+                <Link
+                  className={styles.link}
+                  to={modulePage(moduleCode, moduleTitle)}
+                  aria-current={archiveYear ? undefined : 'page'}
+                >
                   Current course (AY{config.academicYear})
                 </Link>
               </li>
@@ -122,14 +118,8 @@ const ModuleHistoryMenu: React.FC<Props> = ({ moduleCode, moduleTitle, archiveYe
               </li>
             ))}
           </ul>
-        </>
-      )}
-
-      {!isLoading && hasRequestedArchives.current && !archiveYears.length && (
-        <div className={styles.status} role="status">
-          No historical data available
-        </div>
-      )}
+        )}
+      </div>
     </div>
   );
 };

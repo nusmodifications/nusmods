@@ -76,7 +76,7 @@ describe(ModuleHistoryMenu, () => {
     mockAxiosRequest.mockRestore();
   });
 
-  test('fetches after render, shows loading, lists archive years, and avoids duplicate requests', async () => {
+  test('shows the toggle and loading state while fetching, then lists years without duplicate requests', async () => {
     let resolveRequests: (response: AxiosResponse) => void = () => undefined;
     const pendingResponse = new Promise<AxiosResponse>((resolve) => {
       resolveRequests = resolve;
@@ -87,19 +87,21 @@ describe(ModuleHistoryMenu, () => {
     expect(screen.getByRole('group', { name: 'Course history' })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'AY2025/2026' })).not.toBeInTheDocument();
 
-    expect(await screen.findByRole('status')).toHaveTextContent('Loading historical data...');
+    const toggle = screen.getByRole('button', { name: 'Show course history' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
     expect(mockAxiosRequest).toHaveBeenCalledTimes(config.archiveYears.length);
 
-    resolveRequests(cs1010sResponse);
-    const toggle = await screen.findByRole('button', { name: 'Show course history' });
-
     const user = userEvent.setup();
-    expect(toggle).toHaveAttribute('aria-expanded', 'false');
-    expect(screen.queryByRole('link', { name: 'AY2025/2026' })).not.toBeInTheDocument();
-
     await user.click(toggle);
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
     expect(toggle).toHaveTextContent('Hide course history');
+    expect(screen.getByRole('status')).toHaveTextContent('Loading historical data...');
+    expect(screen.queryByRole('link')).not.toBeInTheDocument();
+
+    resolveRequests(cs1010sResponse);
+    expect(await screen.findByRole('link', { name: 'AY2025/2026' })).toBeInTheDocument();
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
 
     const archiveLinks = screen
       .getAllByRole('link', { name: /^AY/ })
@@ -132,7 +134,7 @@ describe(ModuleHistoryMenu, () => {
 
     const toggle = await screen.findByRole('button', { name: 'Show course history' });
     await userEvent.click(toggle);
-    expect(screen.getByRole('link', { name: 'AY2024/2025' })).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: 'AY2024/2025' })).toBeInTheDocument();
     await waitFor(() => {
       expect(screen.queryByRole('link', { name: 'AY2025/2026' })).toBeNull();
     });
@@ -159,13 +161,17 @@ describe(ModuleHistoryMenu, () => {
     expect(screen.queryByRole('link', { name: 'AY2021/2022' })).not.toBeInTheDocument();
   });
 
-  test('shows an empty state when all archive requests fail', async () => {
+  test('lists only the current course when it has no past years', async () => {
     mockAxiosRequest.mockRejectedValue(notFoundError);
     make();
 
-    await waitFor(() => {
-      expect(screen.getByRole('status')).toHaveTextContent('No historical data available');
+    await userEvent.click(screen.getByRole('button', { name: 'Show course history' }));
+    const currentLink = await screen.findByRole('link', {
+      name: `Current course (AY${config.academicYear})`,
     });
+    expect(currentLink).toHaveAttribute('href', modulePage('CS1010S', 'Programming Methodology'));
+    expect(currentLink).toHaveAttribute('aria-current', 'page');
+    expect(screen.getAllByRole('link')).toHaveLength(1);
   });
 
   test('links from an archive page to the current course and supports keyboard navigation', async () => {
@@ -180,6 +186,7 @@ describe(ModuleHistoryMenu, () => {
     await user.tab();
     expect(currentLink).toHaveFocus();
     expect(currentLink).toHaveAttribute('href', modulePage('CS1010S', 'Programming Methodology'));
+    expect(currentLink).not.toHaveAttribute('aria-current');
 
     expect(await screen.findByRole('link', { name: 'AY2024/2025' })).toHaveAttribute(
       'aria-current',
