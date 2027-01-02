@@ -115,7 +115,7 @@ const SettingsContainer: React.FC<Props> = ({
                 for the dark. Try it out!
               </p>
               <p>
-                Protip: Press <kbd>X</kbd> to toggle modes anywhere on NUSMods.
+                Protip: Press <kbd>x</kbd> to toggle modes anywhere on NUSMods.
               </p>
             </div>
             <div className={styles.toggle}>
@@ -130,7 +130,7 @@ const SettingsContainer: React.FC<Props> = ({
 
       <p>Liven up your timetable with different color schemes!</p>
       <p>
-        Protip: Press <kbd>Z</kbd>/<kbd>C</kbd> to cycle through the themes anywhere on NUSMods.
+        Protip: Press <kbd>z</kbd>/<kbd>c</kbd> to cycle through the themes anywhere on NUSMods.
       </p>
 
       <div className={styles.preview}>

@@ -38,6 +38,11 @@
     padding-left: calc(env(safe-area-inset-left) + #{$side-nav-width-md});
   }
 
+  @include media-breakpoint-up(lg) {
+    display: flex;
+    justify-content: space-between;
+  }
+
   @include media-breakpoint-up(xl) {
     padding-left: #{$side-nav-width-lg}; // For Microsoft Edge 18
     padding-left: calc(env(safe-area-inset-left) + #{$side-nav-width-lg});
@@ -59,5 +64,43 @@
 
   .feedbackBtn {
     font-weight: bold;
+  }
+}
+
+.shortcuts {
+  flex-shrink: 0;
+  padding: 0 15px;
+  margin-top: 1rem;
+  font-size: 0.75rem;
+
+  h2 {
+    margin-bottom: 0.5rem;
+    font-weight: 500;
+    font-size: inherit;
+  }
+
+  ul {
+    list-style: none;
+    padding-left: 0;
+    margin-bottom: 0;
+  }
+
+  li {
+    margin-bottom: 0.4rem;
+  }
+
+  kbd {
+    margin-right: 0.4rem;
+    margin-left: 0;
+  }
+
+  @include media-breakpoint-up(lg) {
+    margin-top: 0;
+    margin-left: 3rem;
+  }
+
+  // No physical keyboard, and global search is not available on small screens
+  @include touchscreen-or-breakpoint-down(sm) {
+    display: none;
   }
 }

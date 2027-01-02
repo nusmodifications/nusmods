@@ -95,6 +95,28 @@ export const FooterComponent: React.FC<Props> = (props) => {
         </p>
         <p>Copyright © 2014 - Present, NUSModifications. All rights reserved. {versionSpan}</p>
       </div>
+
+      {/* Only list shortcuts which work on every page. Bound in KeyboardShortcuts */}
+      <div className={styles.shortcuts}>
+        <h2>Shortcuts</h2>
+        <ul>
+          <li>
+            <kbd>/</kbd> Search
+          </li>
+          <li>
+            <kbd>t</kbd> Timetable
+          </li>
+          <li>
+            <kbd>m</kbd> Courses
+          </li>
+          <li>
+            <kbd>x</kbd> Night mode
+          </li>
+          <li>
+            <kbd>?</kbd> All shortcuts
+          </li>
+        </ul>
+      </div>
     </footer>
   );
 };
